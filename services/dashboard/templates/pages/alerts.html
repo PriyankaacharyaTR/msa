@@ -1,0 +1,105 @@
+{{define "title"}}Alerts — ObsEngine{{end}}
+{{define "page-title"}}Alert Management{{end}}
+{{define "content"}}
+
+{{$f := .Filters}}
+{{$alerts := .Alerts}}
+
+<!-- Filter bar -->
+<form method="GET" action="/alerts">
+  <div class="filter-bar mb-4">
+    <select name="status">
+      <option value="">All Statuses</option>
+      <option value="open"         {{if eq ($f.Get "status") "open"}}selected{{end}}>Open</option>
+      <option value="acknowledged" {{if eq ($f.Get "status") "acknowledged"}}selected{{end}}>Acknowledged</option>
+      <option value="resolved"     {{if eq ($f.Get "status") "resolved"}}selected{{end}}>Resolved</option>
+    </select>
+    <select name="severity">
+      <option value="">All Severities</option>
+      <option value="critical" {{if eq ($f.Get "severity") "critical"}}selected{{end}}>Critical</option>
+      <option value="high"     {{if eq ($f.Get "severity") "high"}}selected{{end}}>High</option>
+      <option value="medium"   {{if eq ($f.Get "severity") "medium"}}selected{{end}}>Medium</option>
+      <option value="low"      {{if eq ($f.Get "severity") "low"}}selected{{end}}>Low</option>
+    </select>
+    <select name="service">
+      <option value="">All Services</option>
+      <option value="user-service"    {{if eq ($f.Get "service") "user-service"}}selected{{end}}>user-service</option>
+      <option value="product-service" {{if eq ($f.Get "service") "product-service"}}selected{{end}}>product-service</option>
+      <option value="order-service"   {{if eq ($f.Get "service") "order-service"}}selected{{end}}>order-service</option>
+      <option value="payment-service" {{if eq ($f.Get "service") "payment-service"}}selected{{end}}>payment-service</option>
+      <option value="platform"        {{if eq ($f.Get "service") "platform"}}selected{{end}}>platform</option>
+    </select>
+    <input type="text" name="from" placeholder="From (RFC3339)" value="{{$f.Get "from"}}" style="width:200px">
+    <input type="text" name="to"   placeholder="To (RFC3339)"   value="{{$f.Get "to"}}"   style="width:200px">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="/alerts" class="btn btn-ghost">Reset</a>
+  </div>
+</form>
+
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">Alerts
+      <span class="text-xs text-muted" style="margin-left:8px">{{if $alerts}}{{$alerts.Total}}{{else}}0{{end}} total</span>
+    </span>
+    <span class="text-xs text-muted">showing {{if $alerts}}{{len $alerts.Data}}{{else}}0{{end}} of {{if $alerts}}{{$alerts.Total}}{{else}}0{{end}}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:40px">ID</th>
+          <th style="width:130px">Service</th>
+          <th>Title</th>
+          <th style="width:90px">Severity</th>
+          <th style="width:110px">Status</th>
+          <th style="width:140px">Detected</th>
+          <th style="width:160px">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{if and $alerts $alerts.Data}}
+          {{range $alerts.Data}}
+          <tr id="alert-row-{{.ID}}">
+            <td class="text-xs text-muted">{{.ID}}</td>
+            <td class="td-primary text-xs">{{.ServiceName}}</td>
+            <td>
+              <div class="text-sm" style="font-weight:500">{{.Title}}</div>
+              <div class="text-xs text-muted" style="margin-top:2px;max-width:380px;white-space:normal">{{.Message}}</div>
+            </td>
+            <td><span class="badge {{severityClass .Severity}}">{{.Severity}}</span></td>
+            <td class="alert-status"><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+            <td class="text-xs td-mono">{{formatTime .CreatedAt}}</td>
+            <td class="alert-actions">
+              {{if eq .Status "open"}}
+                <button onclick="updateAlertStatus({{.ID}}, 'acknowledged')" class="btn btn-sm btn-ghost">Acknowledge</button>
+                <button onclick="updateAlertStatus({{.ID}}, 'resolved')" class="btn btn-sm btn-success" style="margin-left:4px">Resolve</button>
+              {{else if eq .Status "acknowledged"}}
+                <button onclick="updateAlertStatus({{.ID}}, 'resolved')" class="btn btn-sm btn-success">Resolve</button>
+              {{else}}
+                <span class="text-xs text-muted">Resolved {{if .ResolvedAt}}{{timeAgo .ResolvedAt}}{{end}}</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        {{else}}
+          <tr>
+            <td colspan="7" style="text-align:center;padding:48px">
+              <div class="empty-state">
+                <div class="icon">⚑</div>
+                <p>No alerts found.</p>
+                <p class="text-xs text-muted" style="margin-top:8px">
+                  Trigger failure simulation to generate alerts:
+                  <code style="background:var(--bg-secondary);padding:2px 6px;border-radius:4px">
+                    POST http://localhost:9004/simulate {"scenario":"error_burst","count":60}
+                  </code>
+                </p>
+              </div>
+            </td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{end}}

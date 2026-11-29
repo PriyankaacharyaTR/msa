@@ -1,0 +1,191 @@
+# ============================================================
+# Observability Platform — Helm values
+# Override with: helm install obs ./helm/observability -f my-values.yaml
+# ============================================================
+
+global:
+  imageRegistry: ""          # e.g. "registry.example.com/" — empty = Docker Hub
+  imagePullPolicy: IfNotPresent
+  environment: development
+  logLevel: info
+
+# ── Image versions ────────────────────────────────────────────
+images:
+  telemetryIngestion:
+    repository: obs/telemetry-ingestion
+    tag: latest
+  logProcessing:
+    repository: obs/log-processing
+    tag: latest
+  metricsAggregation:
+    repository: obs/metrics-aggregation
+    tag: latest
+  anomalyDetection:
+    repository: obs/anomaly-detection
+    tag: latest
+  queryApi:
+    repository: obs/query-api
+    tag: latest
+  dashboard:
+    repository: obs/dashboard
+    tag: latest
+  userService:
+    repository: obs/user-service
+    tag: latest
+  productService:
+    repository: obs/product-service
+    tag: latest
+  orderService:
+    repository: obs/order-service
+    tag: latest
+  paymentService:
+    repository: obs/payment-service
+    tag: latest
+
+# ── RabbitMQ ──────────────────────────────────────────────────
+rabbitmq:
+  image: rabbitmq:3.13-management-alpine
+  user: obsuser
+  # REQUIRED at install time: --set rabbitmq.password=<secure-value>
+  # password is stored in the {{ .Release.Name }}-secrets Secret
+  password: ""
+  passwordSecretKey: rabbitmq-password
+  service:
+    amqpPort: 5672
+    managementPort: 15672
+  persistence:
+    size: 2Gi
+    storageClass: ""   # "" = cluster default
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# ── Platform services ──────────────────────────────────────────
+telemetryIngestion:
+  replicaCount: 2
+  port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits:   { cpu: 300m, memory: 128Mi }
+
+logProcessing:
+  replicaCount: 2
+  port: 8081
+  persistence:
+    size: 5Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits:   { cpu: 300m, memory: 256Mi }
+
+metricsAggregation:
+  replicaCount: 2
+  port: 8082
+  windowSeconds: 60
+  persistence:
+    size: 5Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits:   { cpu: 300m, memory: 256Mi }
+
+anomalyDetection:
+  replicaCount: 1
+  port: 8083
+  persistence:
+    size: 2Gi
+    storageClass: ""
+  thresholds:
+    highResponseTimeMs: 2000
+    errorRateThreshold: 10
+    cpuThreshold: 90
+    memoryThreshold: 90
+    trafficSpikeRatio: 3
+    evalIntervalSeconds: 30
+    dedupeWindowSeconds: 300
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+queryApi:
+  replicaCount: 2
+  port: 8084
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+dashboard:
+  replicaCount: 2
+  port: 8085
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+# ── Sample apps ───────────────────────────────────────────────
+userService:
+  replicaCount: 1
+  port: 9001
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+productService:
+  replicaCount: 1
+  port: 9002
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+orderService:
+  replicaCount: 1
+  port: 9003
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+paymentService:
+  replicaCount: 1
+  port: 9004
+  simulatePaymentFailureRate: "0"
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+# ── Ingress ───────────────────────────────────────────────────
+ingress:
+  enabled: true
+  className: nginx
+  host: observability.local   # override with your domain
+  tls:
+    enabled: false
+    secretName: obs-tls
+
+# ── Horizontal Pod Autoscaler ─────────────────────────────────
+hpa:
+  enabled: true
+  telemetryIngestion:
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPU: 70
+  logProcessing:
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPU: 70
+  metricsAggregation:
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPU: 70
+
+# ── OTel Collector ────────────────────────────────────────────
+otelCollector:
+  enabled: true
+  image: otel/opentelemetry-collector-contrib:0.102.0
+  otlpHttpPort: 4318
+  otlpGrpcPort: 4317
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 300m, memory: 256Mi }

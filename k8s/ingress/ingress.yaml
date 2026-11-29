@@ -1,0 +1,59 @@
+---
+# Install NGINX Ingress Controller first (Minikube):
+#   minikube addons enable ingress
+# Or Kind:
+#   kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+#
+# Add to /etc/hosts:
+#   127.0.0.1  observability.local
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: observability
+  namespace: observability
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: observability.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard
+                port:
+                  number: 8085
+          - path: /api/v1/query
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: 8084
+          - path: /api/v1/dashboard
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: 8084
+          - path: /api/v1/services
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: 8084
+          - path: /api/v1/telemetry
+            pathType: Prefix
+            backend:
+              service:
+                name: telemetry-ingestion
+                port:
+                  number: 8080

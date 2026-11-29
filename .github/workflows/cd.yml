@@ -1,0 +1,63 @@
+name: CD — Deploy to Kubernetes
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types: [completed]
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/obs
+
+jobs:
+  deploy:
+    name: Helm Upgrade / Install
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: v3.14.4
+
+      - name: Configure kubectl
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.KUBE_CONFIG }}
+
+      - name: Determine image tag
+        id: tag
+        run: echo "sha=sha-$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Deploy via Helm
+        run: |
+          helm upgrade --install obs ./helm/observability \
+            --namespace observability \
+            --create-namespace \
+            --atomic \
+            --timeout 5m \
+            --set rabbitmq.password="${{ secrets.RABBITMQ_PASSWORD }}" \
+            --set global.environment=production \
+            --set global.imageRegistry="${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}" \
+            --set images.telemetryIngestion.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.logProcessing.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.metricsAggregation.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.anomalyDetection.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.queryApi.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.dashboard.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.userService.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.productService.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.orderService.tag="${{ steps.tag.outputs.sha }}" \
+            --set images.paymentService.tag="${{ steps.tag.outputs.sha }}" \
+            --set ingress.host="${{ secrets.INGRESS_HOST }}"
+
+      - name: Verify rollout
+        run: |
+          kubectl rollout status deployment/telemetry-ingestion -n observability --timeout=120s
+          kubectl rollout status deployment/log-processing       -n observability --timeout=120s
+          kubectl rollout status deployment/dashboard            -n observability --timeout=120s
+          echo "Deployment successful"

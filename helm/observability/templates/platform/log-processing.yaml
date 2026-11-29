@@ -1,0 +1,93 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-processing
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/name: log-processing
+spec:
+  replicas: {{ .Values.logProcessing.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: log-processing
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: log-processing
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: log-processing
+          image: {{ include "observability.image" (dict "repo" .Values.images.logProcessing "root" $) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.logProcessing.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-config
+          env:
+            - name: HTTP_PORT
+              value: {{ .Values.logProcessing.port | quote }}
+            - name: DB_PATH
+              value: "/app/data/logs.db"
+            - name: RABBITMQ_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: rabbitmq-dsn
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.logProcessing.resources | nindent 12 }}
+          volumeMounts:
+            - name: log-data
+              mountPath: /app/data
+      volumes:
+        - name: log-data
+          persistentVolumeClaim:
+            claimName: log-processing-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: log-processing-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.logProcessing.persistence.storageClass }}
+  storageClassName: {{ .Values.logProcessing.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.logProcessing.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: log-processing
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: log-processing
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.logProcessing.port }}
+      targetPort: http

@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  # ── Environment ────────────────────────────────────────────
+  ENVIRONMENT: {{ .Values.global.environment | quote }}
+  LOG_LEVEL: {{ .Values.global.logLevel | quote }}
+
+  # ── Anomaly detection thresholds ───────────────────────────
+  HIGH_RESPONSE_TIME_MS: {{ .Values.anomalyDetection.thresholds.highResponseTimeMs | quote }}
+  ERROR_RATE_THRESHOLD: {{ .Values.anomalyDetection.thresholds.errorRateThreshold | quote }}
+  CPU_THRESHOLD: {{ .Values.anomalyDetection.thresholds.cpuThreshold | quote }}
+  MEMORY_THRESHOLD: {{ .Values.anomalyDetection.thresholds.memoryThreshold | quote }}
+  TRAFFIC_SPIKE_RATIO: {{ .Values.anomalyDetection.thresholds.trafficSpikeRatio | quote }}
+  EVAL_INTERVAL_SECONDS: {{ .Values.anomalyDetection.thresholds.evalIntervalSeconds | quote }}
+  DEDUPE_WINDOW_SECONDS: {{ .Values.anomalyDetection.thresholds.dedupeWindowSeconds | quote }}
+
+  # ── Metrics aggregation ───────────────────────────────────
+  WINDOW_SECONDS: {{ .Values.metricsAggregation.windowSeconds | quote }}
+
+  # ── OTel endpoint (in-cluster service DNS) ────────────────
+  OTEL_EXPORTER_OTLP_ENDPOINT: "otel-collector.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.otelCollector.otlpHttpPort }}"
+
+  # ── Internal service URLs (Kubernetes DNS) ────────────────
+  TELEMETRY_INGESTION_URL: "http://telemetry-ingestion.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.telemetryIngestion.port }}"
+  METRICS_SERVICE_URL: "http://metrics-aggregation.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.metricsAggregation.port }}"
+  LOGS_SERVICE_URL: "http://log-processing.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.logProcessing.port }}"
+  ANOMALY_SERVICE_URL: "http://anomaly-detection.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.anomalyDetection.port }}"
+
+  # ── Dashboard upstream URLs ────────────────────────────────
+  QUERY_API_URL: "http://query-api.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.queryApi.port }}"
+  ANOMALY_API_URL: "http://anomaly-detection.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.anomalyDetection.port }}"
+  LOGS_API_URL: "http://log-processing.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.logProcessing.port }}"
+  METRICS_API_URL: "http://metrics-aggregation.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.metricsAggregation.port }}"
+
+  # ── App inter-service URLs ─────────────────────────────────
+  PRODUCT_SERVICE_URL: "http://product-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.productService.port }}"
+  ORDER_SERVICE_URL: "http://order-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.orderService.port }}"
+  PAYMENT_SERVICE_URL: "http://payment-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.paymentService.port }}"
+
+  # ── Failure simulation flags (off by default) ─────────────
+  SIMULATE_SLOW_DB: "false"
+  SIMULATE_TIMEOUT: "false"
+  SIMULATE_HIGH_TRAFFIC: "false"
+  SIMULATE_HTTP_500: "false"

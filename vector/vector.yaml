@@ -1,0 +1,298 @@
+# =============================================================================
+# Vector Configuration — Distributed Observability Platform Phase 2
+#
+# Pipeline overview:
+#   Sources  → Transforms → Sinks
+#   - Docker container logs          → normalize → telemetry ingestion service
+#   - Application log files          → normalize → telemetry ingestion service
+#   - HTTP ingest endpoint           → route     → telemetry ingestion service
+#
+# All events are forwarded to the platform's Telemetry Ingestion Service
+# (HTTP POST) which then publishes them to RabbitMQ for further processing.
+# =============================================================================
+
+api:
+  enabled: true
+  address: "0.0.0.0:8686"      # Vector internal metrics API
+
+# =============================================================================
+# SOURCES
+# =============================================================================
+sources:
+
+  # ── 1. Docker container log collection ──────────────────────────────────────
+  docker_logs:
+    type: docker_logs
+    # Collect from all containers; exclude Vector itself and RabbitMQ infra
+    exclude_containers:
+      - "obs-vector"
+      - "obs-rabbitmq"
+    # docker_logs auto-reads container name, image, and labels into metadata
+
+  # ── 2. Application log files (apps writing to mounted JSON log files) ────────
+  app_log_files:
+    type: file
+    include:
+      - "/var/log/apps/*.log"    # mounted in Docker Compose volumes
+    read_from: "beginning"
+    multiline:
+      mode: "halt_before"
+      start_pattern: '^\{'      # each JSON object starts a new event
+      condition_pattern: '^\{'
+      timeout_ms: 1000
+
+  # ── 3. HTTP source — apps that push telemetry directly to Vector ─────────────
+  http_telemetry:
+    type: http_server
+    address: "0.0.0.0:8687"
+    encoding: "json"
+    headers:
+      - "X-Service-Name"
+      - "X-Trace-Id"
+      - "X-Span-Id"
+
+# =============================================================================
+# TRANSFORMS
+# =============================================================================
+transforms:
+
+  # ── Parse and enrich Docker container logs ───────────────────────────────────
+  parse_docker_logs:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      # Try to parse the message as JSON (structured logging)
+      parsed, err = parse_json(.message)
+      if err == null {
+        ., _ = merge(., parsed)
+      }
+
+      # Normalize level field
+      .level = downcase(to_string(.level) ?? to_string(.severity) ?? to_string(.log_level) ?? "info")
+      if !includes(["debug","info","warning","error","fatal"], .level) {
+        .level = "info"
+      }
+
+      # Ensure service_name from container metadata if not in payload
+      if !exists(.service_name) || .service_name == "" {
+        .service_name = to_string(.container_name) ?? "unknown"
+        # strip Docker Compose prefix (e.g. "obs-user-service-1" → "user-service")
+        .service_name = replace(.service_name, r'obs-', "")
+        .service_name = replace(.service_name, r'-\d+$', "")
+      }
+
+      # Add environment metadata
+      .environment = get_env_var("ENVIRONMENT") ?? "development"
+
+      # Normalize timestamp to RFC3339
+      if exists(.time) {
+        ts, err = parse_timestamp(.time, format: "%+")
+        if err == null {
+          .timestamp = ts
+        }
+      }
+      if !exists(.timestamp) {
+        .timestamp = now()
+      }
+
+      # Ensure required fields exist
+      .message = to_string(.message) ?? to_string(.msg) ?? "(no message)"
+
+      # Set telemetry type for routing
+      .telemetry_type = "log"
+
+  # ── Parse application log files ──────────────────────────────────────────────
+  parse_file_logs:
+    type: remap
+    inputs:
+      - app_log_files
+    source: |
+      parsed, err = parse_json(.message)
+      if err == null {
+        ., _ = merge(., parsed)
+      }
+
+      .level = downcase(to_string(.level) ?? "info")
+      if !includes(["debug","info","warning","error","fatal"], .level) {
+        .level = "info"
+      }
+
+      if !exists(.service_name) || .service_name == "" {
+        # Derive service name from the log file path
+        path_parts = split(string!(.file), "/")
+        .service_name = to_string(path_parts[-2])
+      }
+
+      .environment = get_env_var("ENVIRONMENT") ?? "development"
+      if !exists(.timestamp) {
+        .timestamp = now()
+      }
+      .message = to_string(.message) ?? to_string(.msg) ?? "(no message)"
+      .telemetry_type = "log"
+
+  # ── Filter noise: drop debug logs in production ──────────────────────────────
+  filter_noise:
+    type: filter
+    inputs:
+      - parse_docker_logs
+      - parse_file_logs
+    condition: |
+      environment = get_env_var("ENVIRONMENT") ?? "development"
+      if environment == "production" {
+        .level != "debug"
+      } else {
+        true
+      }
+
+  # ── Enrich HTTP telemetry with headers ──────────────────────────────────────
+  enrich_http_telemetry:
+    type: remap
+    inputs:
+      - http_telemetry
+    source: |
+      .service_name = to_string(.http.headers."X-Service-Name") ?? to_string(.service_name) ?? "unknown"
+      .trace_id     = to_string(.http.headers."X-Trace-Id")     ?? to_string(.trace_id)     ?? ""
+      .span_id      = to_string(.http.headers."X-Span-Id")      ?? to_string(.span_id)      ?? ""
+
+      .level = downcase(to_string(.level) ?? "info")
+      if !includes(["debug","info","warning","error","fatal"], .level) {
+        .level = "info"
+      }
+      .environment = get_env_var("ENVIRONMENT") ?? "development"
+      if !exists(.timestamp) { .timestamp = now() }
+      .telemetry_type = to_string(.telemetry_type) ?? "log"
+
+  # ── Route events by telemetry_type ──────────────────────────────────────────
+  route_by_type:
+    type: route
+    inputs:
+      - filter_noise
+      - enrich_http_telemetry
+    route:
+      logs:    '.telemetry_type == "log"'
+      metrics: '.telemetry_type == "metric"'
+      traces:  '.telemetry_type == "trace"'
+
+  # ── Shape log events to match the ingestion service API ─────────────────────
+  shape_log_for_ingestion:
+    type: remap
+    inputs:
+      - route_by_type.logs
+    source: |
+      # Build the exact payload structure expected by POST /api/v1/telemetry/logs
+      meta = {}
+      if is_object(.metadata) {
+        meta = .metadata
+      }
+      . = {
+        "service_name": string!(.service_name),
+        "level":        string!(.level),
+        "message":      string!(.message),
+        "timestamp":    format_timestamp!(.timestamp, format: "%+"),
+        "trace_id":     to_string(.trace_id) ?? "",
+        "span_id":      to_string(.span_id)  ?? "",
+        "metadata":     meta
+      }
+
+  # ── Shape metric events ───────────────────────────────────────────────────────
+  shape_metric_for_ingestion:
+    type: remap
+    inputs:
+      - route_by_type.metrics
+    source: |
+      lbls = {}
+      if is_object(.labels) {
+        lbls = .labels
+      }
+      . = {
+        "service_name": string!(.service_name),
+        "metric_name":  to_string(.metric_name) ?? to_string(.name) ?? "unknown",
+        "value":        float!(.value),
+        "unit":         to_string(.unit) ?? "",
+        "timestamp":    format_timestamp!(.timestamp, format: "%+"),
+        "labels":       lbls
+      }
+
+  # ── Shape trace events ────────────────────────────────────────────────────────
+  shape_trace_for_ingestion:
+    type: remap
+    inputs:
+      - route_by_type.traces
+    source: |
+      . = {
+        "trace_id":       string!(.trace_id),
+        "service_name":   string!(.service_name),
+        "operation_name": to_string(.operation_name) ?? to_string(.name) ?? "unknown",
+        "start_time":     format_timestamp!(.start_time, format: "%+"),
+        "end_time":       format_timestamp!(.end_time, format: "%+"),
+        "status":         to_string(.status) ?? "ok"
+      }
+
+# =============================================================================
+# SINKS
+# =============================================================================
+sinks:
+
+  # ── Forward logs to the Telemetry Ingestion Service ─────────────────────────
+  ingest_logs:
+    type: http
+    inputs:
+      - shape_log_for_ingestion
+    uri: "http://telemetry-ingestion:8080/api/v1/telemetry/logs"
+    method: "post"
+    encoding:
+      codec: "json"
+    batch:
+      max_bytes: 1048576    # 1MB max batch
+      timeout_secs: 2
+    request:
+      concurrency: 4
+      retry_attempts: 3
+      retry_initial_backoff_secs: 1
+      retry_max_duration_secs: 30
+    headers:
+      Content-Type: "application/json"
+
+  # ── Forward metrics to the Telemetry Ingestion Service ──────────────────────
+  ingest_metrics:
+    type: http
+    inputs:
+      - shape_metric_for_ingestion
+    uri: "http://telemetry-ingestion:8080/api/v1/telemetry/metrics"
+    method: "post"
+    encoding:
+      codec: "json"
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      concurrency: 2
+      retry_attempts: 3
+      retry_initial_backoff_secs: 1
+
+  # ── Forward traces to the Telemetry Ingestion Service ───────────────────────
+  ingest_traces:
+    type: http
+    inputs:
+      - shape_trace_for_ingestion
+    uri: "http://telemetry-ingestion:8080/api/v1/telemetry/traces"
+    method: "post"
+    encoding:
+      codec: "json"
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      concurrency: 2
+      retry_attempts: 3
+      retry_initial_backoff_secs: 1
+
+  # ── Debug sink: write to console in development ──────────────────────────────
+  console_debug:
+    type: console
+    inputs:
+      - shape_log_for_ingestion
+    encoding:
+      codec: "json"
+    target: "stdout"

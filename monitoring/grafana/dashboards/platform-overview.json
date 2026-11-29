@@ -1,0 +1,86 @@
+{
+  "title": "Observability Platform — Infrastructure",
+  "uid": "obs-platform-overview",
+  "schemaVersion": 38,
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Service Availability",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 4},
+      "targets": [
+        {
+          "expr": "count(probe_success{job=\"platform-health\"} == 1)",
+          "legendFormat": "Healthy services"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "thresholds": {
+            "steps": [
+              {"color": "red", "value": 0},
+              {"color": "yellow", "value": 4},
+              {"color": "green", "value": 6}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Service Health Status",
+      "type": "table",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "probe_success{job=~\"platform-health|apps-health\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Container CPU Usage (%)",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(container_cpu_usage_seconds_total{name=~\"obs-.*\", container!=\"\"}[5m]) * 100",
+          "legendFormat": "{{name}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Container Memory (MB)",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "container_memory_usage_bytes{name=~\"obs-.*\"} / 1024 / 1024",
+          "legendFormat": "{{name}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "RabbitMQ Queue Depth",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rabbitmq_queue_messages{queue=~\"logs_queue|metrics_queue|traces_queue\"}",
+          "legendFormat": "{{queue}}"
+        }
+      ]
+    }
+  ]
+}

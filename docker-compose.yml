@@ -1,0 +1,495 @@
+version: "3.9"
+
+# ============================================================
+#  Distributed Observability Platform — Full Stack
+#  Phase 1–4
+#
+#  Quick start:
+#    cp .env.example .env   # edit credentials
+#    docker compose up --build
+#
+#  Dashboard → http://localhost
+#  RabbitMQ  → http://localhost:15672
+# ============================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-healthcheck-defaults: &hc-defaults
+  interval: 15s
+  timeout: 5s
+  start_period: 20s
+  retries: 5
+
+services:
+
+  # ════════════════════════════════════════════════════════════
+  # INFRASTRUCTURE
+  # ════════════════════════════════════════════════════════════
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: obs-rabbitmq
+    <<: *restart
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.102.0
+    container_name: obs-otel-collector
+    <<: *restart
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./vector/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8888:8888"
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  vector:
+    image: timberio/vector:0.39.0-alpine
+    container_name: obs-vector
+    <<: *restart
+    volumes:
+      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - app_logs:/var/log/apps:ro
+    ports:
+      - "8686:8686"
+      - "8687:8687"
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      VECTOR_LOG: warn
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: obs-nginx
+    <<: *restart
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      dashboard:
+        condition: service_healthy
+      telemetry-ingestion:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  # ════════════════════════════════════════════════════════════
+  # MONITORING — Prometheus + Grafana + supporting exporters
+  # ─────────────────────────────────────────────────────────────
+  # These monitor the PLATFORM INFRASTRUCTURE (containers, RabbitMQ,
+  # host CPU/memory).  They do NOT use the platform's own ingestion
+  # pipeline — that would create a circular dependency.
+  # Grafana → http://localhost:3000  (admin / admin by default)
+  # ════════════════════════════════════════════════════════════
+
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    container_name: obs-prometheus
+    <<: *restart
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: obs-grafana
+    <<: *restart
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: obs-blackbox
+    <<: *restart
+    networks:
+      - obs-net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: obs-cadvisor
+    <<: *restart
+    ports:
+      - "8086:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:rw
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - obs-net
+
+  # ════════════════════════════════════════════════════════════
+  # PLATFORM SERVICES  (Phase 1 & 3)
+  # ════════════════════════════════════════════════════════════
+
+  telemetry-ingestion:
+    build:
+      context: .
+      dockerfile: services/telemetry-ingestion/Dockerfile
+    image: obs/telemetry-ingestion:latest
+    container_name: obs-telemetry-ingestion
+    <<: *restart
+    ports:
+      - "8080:8080"
+    environment:
+      HTTP_PORT: "8080"
+      RABBITMQ_DSN: ${RABBITMQ_DSN:-amqp://guest:guest@rabbitmq:5672/}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  log-processing:
+    build:
+      context: .
+      dockerfile: services/log-processing/Dockerfile
+    image: obs/log-processing:latest
+    container_name: obs-log-processing
+    <<: *restart
+    ports:
+      - "8081:8081"
+    environment:
+      HTTP_PORT: "8081"
+      RABBITMQ_DSN: ${RABBITMQ_DSN:-amqp://guest:guest@rabbitmq:5672/}
+      DB_PATH: "/app/data/logs.db"
+    volumes:
+      - log_data:/app/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  metrics-aggregation:
+    build:
+      context: .
+      dockerfile: services/metrics-aggregation/Dockerfile
+    image: obs/metrics-aggregation:latest
+    container_name: obs-metrics-aggregation
+    <<: *restart
+    ports:
+      - "8082:8082"
+    environment:
+      HTTP_PORT: "8082"
+      RABBITMQ_DSN: ${RABBITMQ_DSN:-amqp://guest:guest@rabbitmq:5672/}
+      DB_PATH: "/app/data/metrics.db"
+      WINDOW_SECONDS: ${WINDOW_SECONDS:-60}
+    volumes:
+      - metrics_data:/app/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  anomaly-detection:
+    build:
+      context: .
+      dockerfile: services/anomaly-detection/Dockerfile
+    image: obs/anomaly-detection:latest
+    container_name: obs-anomaly-detection
+    <<: *restart
+    ports:
+      - "8083:8083"
+    environment:
+      HTTP_PORT: "8083"
+      DB_PATH: "/app/data/anomalies.db"
+      METRICS_SERVICE_URL: "http://metrics-aggregation:8082"
+      LOGS_SERVICE_URL: "http://log-processing:8081"
+      HIGH_RESPONSE_TIME_MS: ${HIGH_RESPONSE_TIME_MS:-2000}
+      ERROR_RATE_THRESHOLD: ${ERROR_RATE_THRESHOLD:-10}
+      CPU_THRESHOLD: ${CPU_THRESHOLD:-90}
+      MEMORY_THRESHOLD: ${MEMORY_THRESHOLD:-90}
+      TRAFFIC_SPIKE_RATIO: ${TRAFFIC_SPIKE_RATIO:-3}
+      EVAL_INTERVAL_SECONDS: ${EVAL_INTERVAL_SECONDS:-30}
+      DEDUPE_WINDOW_SECONDS: ${DEDUPE_WINDOW_SECONDS:-300}
+    volumes:
+      - anomaly_data:/app/data
+    depends_on:
+      metrics-aggregation:
+        condition: service_healthy
+      log-processing:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  query-api:
+    build:
+      context: .
+      dockerfile: services/query-api/Dockerfile
+    image: obs/query-api:latest
+    container_name: obs-query-api
+    <<: *restart
+    ports:
+      - "8084:8084"
+    environment:
+      HTTP_PORT: "8084"
+      LOGS_SERVICE_URL: "http://log-processing:8081"
+      METRICS_SERVICE_URL: "http://metrics-aggregation:8082"
+      ANOMALY_SERVICE_URL: "http://anomaly-detection:8083"
+    depends_on:
+      log-processing:
+        condition: service_healthy
+      metrics-aggregation:
+        condition: service_healthy
+      anomaly-detection:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8084/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+    image: obs/dashboard:latest
+    container_name: obs-dashboard
+    <<: *restart
+    ports:
+      - "8085:8085"
+    environment:
+      HTTP_PORT: "8085"
+      QUERY_API_URL: "http://query-api:8084"
+      ANOMALY_API_URL: "http://anomaly-detection:8083"
+      LOGS_API_URL: "http://log-processing:8081"
+      METRICS_API_URL: "http://metrics-aggregation:8082"
+      INGEST_API_URL: "http://telemetry-ingestion:8080"
+    depends_on:
+      query-api:
+        condition: service_healthy
+      anomaly-detection:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  # ════════════════════════════════════════════════════════════
+  # SAMPLE E-COMMERCE APPS  (Phase 2)
+  # ════════════════════════════════════════════════════════════
+
+  user-service:
+    build:
+      context: .
+      dockerfile: apps/user-service/Dockerfile
+    image: obs/user-service:latest
+    container_name: obs-user-service
+    <<: *restart
+    ports:
+      - "9001:9001"
+    environment:
+      HTTP_PORT: "9001"
+      PRODUCT_SERVICE_URL: "http://product-service:9002"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9001/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  product-service:
+    build:
+      context: .
+      dockerfile: apps/product-service/Dockerfile
+    image: obs/product-service:latest
+    container_name: obs-product-service
+    <<: *restart
+    ports:
+      - "9002:9002"
+    environment:
+      HTTP_PORT: "9002"
+      ORDER_SERVICE_URL: "http://order-service:9003"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9002/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  order-service:
+    build:
+      context: .
+      dockerfile: apps/order-service/Dockerfile
+    image: obs/order-service:latest
+    container_name: obs-order-service
+    <<: *restart
+    ports:
+      - "9003:9003"
+    environment:
+      HTTP_PORT: "9003"
+      PAYMENT_SERVICE_URL: "http://payment-service:9004"
+      PRODUCT_SERVICE_URL: "http://product-service:9002"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
+      SIMULATE_HTTP_500: ${SIMULATE_HTTP_500:-false}
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9003/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: apps/payment-service/Dockerfile
+    image: obs/payment-service:latest
+    container_name: obs-payment-service
+    <<: *restart
+    ports:
+      - "9004:9004"
+    environment:
+      HTTP_PORT: "9004"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SIMULATE_PAYMENT_FAILURE_RATE: ${SIMULATE_PAYMENT_FAILURE_RATE:-0}
+      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
+      SIMULATE_TIMEOUT: ${SIMULATE_TIMEOUT:-false}
+      SIMULATE_HIGH_TRAFFIC: ${SIMULATE_HIGH_TRAFFIC:-false}
+    depends_on:
+      telemetry-ingestion:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9004/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
+# ════════════════════════════════════════════════════════════
+# VOLUMES
+# ════════════════════════════════════════════════════════════
+volumes:
+  rabbitmq_data:
+    driver: local
+  log_data:
+    driver: local
+  metrics_data:
+    driver: local
+  anomaly_data:
+    driver: local
+  app_logs:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+# ════════════════════════════════════════════════════════════
+# NETWORKS
+# ════════════════════════════════════════════════════════════
+networks:
+  obs-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

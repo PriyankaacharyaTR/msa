@@ -1,0 +1,66 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{block "title" .}}Observability Platform{{end}}</title>
+  <link rel="stylesheet" href="/static/css/dashboard.css">
+  <!-- Datastar — reactive hypermedia for SSE-driven updates -->
+  <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v0.20.1/bundles/datastar.js"></script>
+  <!-- Chart.js for metrics visualizations -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <h1>⬡ ObsEngine</h1>
+      <p>Observability Platform</p>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-section">Monitor</div>
+      <a href="/overview" class="nav-link {{if eq .Page "overview"}}active{{end}}">
+        <span class="icon">◈</span><span>Overview</span>
+      </a>
+      <a href="/services" class="nav-link {{if eq .Page "services"}}active{{end}}">
+        <span class="icon">⬡</span><span>Services</span>
+      </a>
+      <div class="nav-section">Explore</div>
+      <a href="/logs" class="nav-link {{if eq .Page "logs"}}active{{end}}">
+        <span class="icon">≡</span><span>Logs</span>
+      </a>
+      <a href="/metrics" class="nav-link {{if eq .Page "metrics"}}active{{end}}">
+        <span class="icon">⟁</span><span>Metrics</span>
+      </a>
+      <a href="/traces" class="nav-link {{if eq .Page "traces"}}active{{end}}">
+        <span class="icon">↝</span><span>Traces</span>
+      </a>
+      <div class="nav-section">Alerts</div>
+      <a href="/alerts" class="nav-link {{if eq .Page "alerts"}}active{{end}}">
+        <span class="icon">⚑</span>
+        <span>Alerts</span>
+        <span id="alert-count-badge" class="badge severity-critical" style="margin-left:auto;display:none">0</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <span id="sse-status" class="sse-pill">○ Connecting</span>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <div class="main">
+    <header class="topbar">
+      <h2>{{block "page-title" .}}Dashboard{{end}}</h2>
+      <div class="topbar-actions">
+        <span class="text-xs text-muted">{{formatTime .Now}}</span>
+        <a href="/overview" class="btn btn-ghost btn-sm">↺ Refresh</a>
+      </div>
+    </header>
+    <main class="page-content">
+      {{block "content" .}}{{end}}
+    </main>
+  </div>
+
+  <script src="/static/js/dashboard.js"></script>
+</body>
+</html>{{end}}

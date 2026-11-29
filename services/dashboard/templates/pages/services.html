@@ -1,0 +1,63 @@
+{{define "title"}}Services — ObsEngine{{end}}
+{{define "page-title"}}Service Monitoring{{end}}
+{{define "content"}}
+
+<div class="service-grid mb-6">
+  {{if .Services}}
+    {{range .Services}}
+    <div class="service-card">
+      <div class="service-card-header">
+        <span class="service-name">{{.Name}}</span>
+        <span class="badge {{healthClass .Reachable}}">
+          <span class="dot {{if .Reachable}}dot-green{{else}}dot-red{{end}}"></span>
+          {{if .Reachable}}healthy{{else}}unreachable{{end}}
+        </span>
+      </div>
+      <div class="service-metric">
+        <span class="metric-label">URL</span>
+        <span class="metric-value font-mono text-xs truncate" style="max-width:160px">{{.URL}}</span>
+      </div>
+      <div class="service-metric">
+        <span class="metric-label">Status</span>
+        <span class="metric-value">{{.Status}}</span>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <a href="/logs?service={{.Name}}" class="btn btn-ghost btn-sm">Logs</a>
+        <a href="/metrics?service={{.Name}}" class="btn btn-ghost btn-sm">Metrics</a>
+        <a href="/alerts?service={{.Name}}" class="btn btn-ghost btn-sm">Alerts</a>
+      </div>
+    </div>
+    {{end}}
+  {{else}}
+    <div class="card" style="grid-column:1/-1">
+      <div class="empty-state">
+        <div class="icon">⬡</div>
+        <p>No services discovered yet.</p>
+        <p class="text-xs text-muted" style="margin-top:8px">Start the sample apps or send telemetry to register services.</p>
+      </div>
+    </div>
+  {{end}}
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">Platform Architecture</span>
+  </div>
+  <div class="card-body">
+    <table>
+      <thead>
+        <tr><th>Service</th><th>Port</th><th>Role</th><th>Health</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="td-primary">telemetry-ingestion</td><td>8080</td><td>Validates &amp; queues telemetry to RabbitMQ</td><td>—</td></tr>
+        <tr><td class="td-primary">log-processing</td><td>8081</td><td>Consumes, normalizes, categorizes logs</td><td>—</td></tr>
+        <tr><td class="td-primary">metrics-aggregation</td><td>8082</td><td>Computes avg/min/max/P95/P99 per time window</td><td>—</td></tr>
+        <tr><td class="td-primary">anomaly-detection</td><td>8083</td><td>Threshold-based anomaly detection (6 rules)</td><td>—</td></tr>
+        <tr><td class="td-primary">query-api</td><td>8084</td><td>Unified query facade across all services</td><td>—</td></tr>
+        <tr><td class="td-primary">dashboard</td><td>8085</td><td>Datastar frontend dashboard (this page)</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{end}}

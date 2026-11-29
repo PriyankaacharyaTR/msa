@@ -1,0 +1,103 @@
+// middleware.go provides HTTP middleware that creates spans and injects
+// trace context into outgoing requests.
+package otel
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// responseWriter wraps http.ResponseWriter to capture the status code.
+type responseWriter struct {
+	http.ResponseWriter
+	statusCode int
+	written    int
+}
+
+func newResponseWriter(w http.ResponseWriter) *responseWriter {
+	return &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
+}
+
+func (rw *responseWriter) WriteHeader(code int) {
+	rw.statusCode = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *responseWriter) Write(b []byte) (int, error) {
+	n, err := rw.ResponseWriter.Write(b)
+	rw.written += n
+	return n, err
+}
+
+// TraceMiddleware returns an http.Handler middleware that:
+//   - Extracts incoming W3C TraceContext from request headers.
+//   - Creates a server span for each request.
+//   - Records HTTP method, route, status code, duration, and errors.
+//   - Injects the span context into the request so handlers can derive child spans.
+func TraceMiddleware(serviceName string, next http.Handler) http.Handler {
+	tracer := otel.Tracer(serviceName)
+	propagator := otel.GetTextMapPropagator()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Extract upstream trace context (if any).
+		ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+
+		spanName := fmt.Sprintf("%s %s", r.Method, r.URL.Path)
+		ctx, span := tracer.Start(ctx, spanName,
+			trace.WithSpanKind(trace.SpanKindServer),
+			trace.WithAttributes(
+				attribute.String("http.method", r.Method),
+				attribute.String("http.url", r.URL.String()),
+				attribute.String("http.scheme", "http"),
+				attribute.String("service.name", serviceName),
+			),
+		)
+		defer span.End()
+
+		rw := newResponseWriter(w)
+		start := time.Now()
+
+		next.ServeHTTP(rw, r.WithContext(ctx))
+
+		duration := time.Since(start)
+		span.SetAttributes(
+			attribute.Int("http.status_code", rw.statusCode),
+			attribute.Int64("http.response_content_length", int64(rw.written)),
+			attribute.Float64("http.duration_ms", float64(duration.Milliseconds())),
+		)
+
+		if rw.statusCode >= 500 {
+			span.SetStatus(codes.Error, fmt.Sprintf("HTTP %d", rw.statusCode))
+		} else {
+			span.SetStatus(codes.Ok, "")
+		}
+	})
+}
+
+// NewTracedClient returns an *http.Client whose Transport injects the current
+// span's trace context into every outgoing request header.
+func NewTracedClient() *http.Client {
+	return &http.Client{
+		Transport: &tracedTransport{base: http.DefaultTransport},
+		Timeout:   10 * time.Second,
+	}
+}
+
+type tracedTransport struct {
+	base http.RoundTripper
+}
+
+func (t *tracedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	propagator := otel.GetTextMapPropagator()
+	// Clone the request to avoid mutating the original.
+	clone := req.Clone(req.Context())
+	propagator.Inject(clone.Context(), propagation.HeaderCarrier(clone.Header))
+	return t.base.RoundTrip(clone)
+}

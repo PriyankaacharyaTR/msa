@@ -1,0 +1,32 @@
+version: "3.9"
+
+# ============================================================
+#  Failure Simulation Override
+#
+#  Usage:
+#    docker compose -f docker-compose.yml -f docker-compose.simulate.yml up
+#
+#  This activates all failure simulation flags. The observability platform
+#  should detect the resulting anomalies within 1–2 evaluation cycles.
+# ============================================================
+
+services:
+
+  payment-service:
+    environment:
+      SIMULATE_PAYMENT_FAILURE_RATE: "0.4"   # 40% payment failures → error rate anomaly
+      SIMULATE_SLOW_DB: "true"               # 2.5s DB latency → response_time anomaly
+      SIMULATE_HIGH_TRAFFIC: "true"          # burst on startup → high load
+
+  order-service:
+    environment:
+      SIMULATE_HTTP_500: "true"              # 500s on /orders → error_rate anomaly
+      SIMULATE_SLOW_DB: "true"              # slow order DB
+
+  user-service:
+    environment:
+      SIMULATE_SLOW_DB: "true"              # slow user lookup
+
+  product-service:
+    environment:
+      SIMULATE_SLOW_DB: "true"             # slow product lookup

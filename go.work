@@ -1,0 +1,15 @@
+go 1.22.0
+
+use (
+	./apps/order-service
+	./apps/payment-service
+	./apps/product-service
+	./apps/user-service
+	./services/anomaly-detection
+	./services/dashboard
+	./services/log-processing
+	./services/metrics-aggregation
+	./services/query-api
+	./services/telemetry-ingestion
+	./shared
+)

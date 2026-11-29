@@ -1,0 +1,22 @@
+# Secrets
+.env
+*.env
+!*.env.example
+
+# Virtual environments
+.venv/
+venv/
+
+# Runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Binaries
+*.exe
+bin/
+
+# IDE
+.idea/
+.vscode/

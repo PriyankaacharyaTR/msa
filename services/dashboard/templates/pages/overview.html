@@ -1,0 +1,142 @@
+{{define "title"}}Overview — ObsEngine{{end}}
+{{define "page-title"}}Platform Overview{{end}}
+{{define "content"}}
+
+{{$s := .Stats}}
+
+<!-- Critical alert banner -->
+{{if gt $s.CriticalAlerts 0}}
+<div class="alert-banner alert-banner-critical mb-4">
+  ⚠ {{$s.CriticalAlerts}} critical alert{{if gt $s.CriticalAlerts 1}}s{{end}} require attention —
+  <a href="/alerts?status=open&severity=critical" style="color:inherit;font-weight:600;margin-left:4px">View Alerts →</a>
+</div>
+{{end}}
+
+<!-- Stat cards (auto-updated via SSE) -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="label">Total Services</div>
+    <div class="value stat-blue" id="stat-services">{{$s.TotalServices}}</div>
+    <div class="sub">monitored</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Healthy</div>
+    <div class="value stat-healthy" id="stat-healthy">{{$s.HealthyServices}}</div>
+    <div class="sub">services</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Unhealthy</div>
+    <div class="value stat-critical" id="stat-unhealthy">{{$s.UnhealthyServices}}</div>
+    <div class="sub">services down/degraded</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Open Alerts</div>
+    <div class="value stat-warning" id="stat-open-alerts">{{$s.OpenAlerts}}</div>
+    <div class="sub">need attention</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Critical Alerts</div>
+    <div class="value stat-critical" id="stat-critical">{{$s.CriticalAlerts}}</div>
+    <div class="sub">open + critical</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Avg Response</div>
+    <div class="value stat-purple" id="stat-avg-rt">
+      {{if gt $s.AvgResponseMs 0.0}}{{formatMs $s.AvgResponseMs}}{{else}}— ms{{end}}
+    </div>
+    <div class="sub">last 30 min</div>
+  </div>
+</div>
+
+<div class="grid-2 mb-6">
+  <!-- Service Health -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Service Health</span>
+      <a href="/services" class="btn btn-ghost btn-sm">View All</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Service</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {{if $s.Services}}
+            {{range $s.Services}}
+            <tr>
+              <td class="td-primary">{{.Name}}</td>
+              <td>
+                <span class="badge {{healthClass .Reachable}}">
+                  <span class="dot {{if .Reachable}}dot-green{{else}}dot-red{{end}}"></span>
+                  {{if .Reachable}}healthy{{else}}unreachable{{end}}
+                </span>
+              </td>
+            </tr>
+            {{end}}
+          {{else}}
+            <tr><td colspan="2" class="text-muted text-xs" style="text-align:center;padding:24px">No services found</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Alert Summary -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Alert Summary</span>
+      <a href="/alerts" class="btn btn-ghost btn-sm">View All</a>
+    </div>
+    <div class="card-body">
+      {{$statusMap := $s.AlertsByStatus}}
+      <div class="service-metric">
+        <span class="metric-label">Open</span>
+        <span class="metric-value stat-critical">{{index $statusMap "open"}}</span>
+      </div>
+      <div class="service-metric">
+        <span class="metric-label">Acknowledged</span>
+        <span class="metric-value stat-warning">{{index $statusMap "acknowledged"}}</span>
+      </div>
+      <div class="service-metric">
+        <span class="metric-label">Resolved</span>
+        <span class="metric-value stat-healthy">{{index $statusMap "resolved"}}</span>
+      </div>
+      <div style="margin-top:16px;font-size:0.75rem;color:var(--text-muted)">
+        Anomaly detectors run every 30 seconds.<br>
+        Detection rules: response_time, error_rate, cpu, memory, traffic_spike, service_unavailable.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Alerts -->
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">Recent Alerts (last hour)</span>
+    <a href="/alerts" class="btn btn-ghost btn-sm">All Alerts</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Service</th><th>Title</th><th>Severity</th><th>Status</th><th>Detected</th></tr>
+      </thead>
+      <tbody>
+        {{if $s.RecentAlerts}}
+          {{range $s.RecentAlerts}}
+          <tr>
+            <td class="td-primary">{{.ServiceName}}</td>
+            <td>{{.Title}}</td>
+            <td><span class="badge {{severityClass .Severity}}">{{.Severity}}</span></td>
+            <td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+            <td class="text-xs text-muted">{{timeAgo .CreatedAt}}</td>
+          </tr>
+          {{end}}
+        {{else}}
+          <tr><td colspan="5" class="text-muted text-xs" style="text-align:center;padding:24px">No alerts in the last hour</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{end}}

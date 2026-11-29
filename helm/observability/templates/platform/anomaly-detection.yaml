@@ -1,0 +1,88 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anomaly-detection
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+    app.kubernetes.io/name: anomaly-detection
+spec:
+  replicas: {{ .Values.anomalyDetection.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: anomaly-detection
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: anomaly-detection
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: anomaly-detection
+          image: {{ include "observability.image" (dict "repo" .Values.images.anomalyDetection "root" $) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.anomalyDetection.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-config
+          env:
+            - name: HTTP_PORT
+              value: {{ .Values.anomalyDetection.port | quote }}
+            - name: DB_PATH
+              value: "/app/data/anomalies.db"
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.anomalyDetection.resources | nindent 12 }}
+          volumeMounts:
+            - name: anomaly-data
+              mountPath: /app/data
+      volumes:
+        - name: anomaly-data
+          persistentVolumeClaim:
+            claimName: anomaly-detection-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: anomaly-detection-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.anomalyDetection.persistence.storageClass }}
+  storageClassName: {{ .Values.anomalyDetection.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.anomalyDetection.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: anomaly-detection
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: anomaly-detection
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.anomalyDetection.port }}
+      targetPort: http

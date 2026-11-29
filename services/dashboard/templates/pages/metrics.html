@@ -1,0 +1,111 @@
+{{define "title"}}Metrics — ObsEngine{{end}}
+{{define "page-title"}}Metrics Explorer{{end}}
+{{define "content"}}
+
+{{$f := .Filters}}
+{{$m := .Metrics}}
+
+<!-- Filter bar -->
+<form method="GET" action="/metrics">
+  <div class="filter-bar mb-4">
+    <select name="service">
+      <option value="">All Services</option>
+      <option value="user-service"    {{if eq ($f.Get "service") "user-service"}}selected{{end}}>user-service</option>
+      <option value="product-service" {{if eq ($f.Get "service") "product-service"}}selected{{end}}>product-service</option>
+      <option value="order-service"   {{if eq ($f.Get "service") "order-service"}}selected{{end}}>order-service</option>
+      <option value="payment-service" {{if eq ($f.Get "service") "payment-service"}}selected{{end}}>payment-service</option>
+    </select>
+    <select name="metric">
+      <option value="">All Metrics</option>
+      <option value="response_time"      {{if eq ($f.Get "metric") "response_time"}}selected{{end}}>response_time</option>
+      <option value="error_rate"         {{if eq ($f.Get "metric") "error_rate"}}selected{{end}}>error_rate</option>
+      <option value="cpu_utilization"    {{if eq ($f.Get "metric") "cpu_utilization"}}selected{{end}}>cpu_utilization</option>
+      <option value="memory_utilization" {{if eq ($f.Get "metric") "memory_utilization"}}selected{{end}}>memory_utilization</option>
+      <option value="request_count"      {{if eq ($f.Get "metric") "request_count"}}selected{{end}}>request_count</option>
+      <option value="db.query.duration"  {{if eq ($f.Get "metric") "db.query.duration"}}selected{{end}}>db.query.duration</option>
+    </select>
+    <input type="text" name="from" placeholder="From (RFC3339)" value="{{$f.Get "from"}}" style="width:200px">
+    <input type="text" name="to"   placeholder="To (RFC3339)"   value="{{$f.Get "to"}}"   style="width:200px">
+    <button type="submit" class="btn btn-primary">Apply</button>
+    <a href="/metrics" class="btn btn-ghost">Reset</a>
+  </div>
+</form>
+
+<!-- Serialise metrics data for JS charts -->
+<script id="metrics-data" type="application/json">
+{{if $m}}{"data":{{range $i,$v := $m.Data}}{{if $i}},{{end}}{"service_name":"{{$v.ServiceName}}","metric_name":"{{$v.MetricName}}","avg":{{$v.Avg}},"p95":{{$v.P95}},"p99":{{$v.P99}},"min":{{$v.Min}},"max":{{$v.Max}},"count":{{$v.Count}},"window_start":"{{formatTime $v.WindowStart}}","window_end":"{{formatTime $v.WindowEnd}}"}{{end}}],"total":{{$m.Total}}}{{else}}{"data":[],"total":0}{{end}}
+</script>
+
+<!-- Chart grid -->
+<div class="grid-2 mb-6">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Avg Response Time (ms)</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-response-time"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">P95 Response Time (ms)</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-response-p95"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Error Rate (%)</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-error-rate"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">CPU Utilization (%)</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-cpu"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Memory Utilization (%)</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-memory"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Data table -->
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">Aggregated Metrics <span class="text-xs text-muted" style="margin-left:8px">{{if $m}}{{$m.Total}}{{else}}0{{end}} windows</span></span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Service</th><th>Metric</th><th>Window</th><th>Count</th><th>Avg</th><th>Min</th><th>Max</th><th>P95</th><th>P99</th></tr>
+      </thead>
+      <tbody>
+        {{if and $m $m.Data}}
+          {{range $m.Data}}
+          <tr>
+            <td class="td-primary">{{.ServiceName}}</td>
+            <td class="font-mono text-xs">{{.MetricName}}</td>
+            <td class="text-xs td-mono">{{formatTime .WindowStart}}</td>
+            <td>{{.Count}}</td>
+            <td>{{printf "%.2f" .Avg}}</td>
+            <td>{{printf "%.2f" .Min}}</td>
+            <td>{{printf "%.2f" .Max}}</td>
+            <td>{{printf "%.2f" .P95}}</td>
+            <td>{{printf "%.2f" .P99}}</td>
+          </tr>
+          {{end}}
+        {{else}}
+          <tr><td colspan="9" style="text-align:center;padding:48px">
+            <div class="empty-state">
+              <div class="icon">⟁</div>
+              <p>No metrics found. Send some telemetry first.</p>
+            </div>
+          </td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{end}}

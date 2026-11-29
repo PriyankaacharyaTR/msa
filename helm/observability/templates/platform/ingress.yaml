@@ -1,0 +1,68 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: observability
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    {{- if .Values.ingress.tls.enabled }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    {{- else }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          # Dashboard (catch-all — includes SSE under /api/sse)
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard
+                port:
+                  number: {{ .Values.dashboard.port }}
+          # Query API
+          - path: /api/v1/query
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: {{ .Values.queryApi.port }}
+          - path: /api/v1/dashboard
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: {{ .Values.queryApi.port }}
+          - path: /api/v1/services
+            pathType: Prefix
+            backend:
+              service:
+                name: query-api
+                port:
+                  number: {{ .Values.queryApi.port }}
+          # Telemetry ingest (rate-limited by annotation)
+          - path: /api/v1/telemetry
+            pathType: Prefix
+            backend:
+              service:
+                name: telemetry-ingestion
+                port:
+                  number: {{ .Values.telemetryIngestion.port }}
+{{- end }}

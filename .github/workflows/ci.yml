@@ -1,0 +1,342 @@
+name: CI Pipeline
+
+# ─────────────────────────────────────────────────────────────
+# Triggers
+# ─────────────────────────────────────────────────────────────
+on:
+  push:
+    branches: [ main, develop, "feature/**", "fix/**" ]
+  pull_request:
+    branches: [ main, develop ]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/obs
+
+jobs:
+  # ═══════════════════════════════════════════════════════════
+  # Stage 1 — Go linting
+  # ═══════════════════════════════════════════════════════════
+  go-lint:
+    name: Go Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: go vet (all modules)
+        run: |
+          for mod in shared \
+                     services/telemetry-ingestion \
+                     services/log-processing \
+                     services/metrics-aggregation \
+                     services/anomaly-detection \
+                     services/query-api \
+                     services/dashboard \
+                     apps/user-service \
+                     apps/product-service \
+                     apps/order-service \
+                     apps/payment-service; do
+            echo "--- vet: $mod ---"
+            (cd "$mod" && go vet ./...)
+          done
+
+      - name: staticcheck (security + correctness)
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          for mod in shared \
+                     services/telemetry-ingestion \
+                     services/log-processing \
+                     services/metrics-aggregation \
+                     services/anomaly-detection \
+                     services/query-api \
+                     services/dashboard; do
+            echo "--- staticcheck: $mod ---"
+            (cd "$mod" && staticcheck ./... || true)
+          done
+
+  # ═══════════════════════════════════════════════════════════
+  # Stage 2 — Go unit tests (Go testing package)
+  # ═══════════════════════════════════════════════════════════
+  go-unit-tests:
+    name: Go Unit Tests
+    runs-on: ubuntu-latest
+    needs: go-lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Run Go unit tests
+        run: |
+          # Each module runs its own tests in isolation
+          FAIL=0
+          for mod in shared \
+                     services/telemetry-ingestion \
+                     services/log-processing \
+                     services/metrics-aggregation \
+                     services/anomaly-detection \
+                     services/query-api \
+                     services/dashboard \
+                     apps/user-service \
+                     apps/product-service \
+                     apps/order-service \
+                     apps/payment-service; do
+            echo "=== go test: $mod ==="
+            (cd "$mod" && go test ./... -v -count=1 -timeout 60s \
+              -coverprofile=coverage.out 2>&1) || FAIL=1
+          done
+          exit $FAIL
+
+      - name: Verify all binaries compile
+        run: |
+          for mod in services/telemetry-ingestion \
+                     services/log-processing \
+                     services/metrics-aggregation \
+                     services/anomaly-detection \
+                     services/query-api \
+                     services/dashboard \
+                     apps/user-service \
+                     apps/product-service \
+                     apps/order-service \
+                     apps/payment-service; do
+            echo "--- build: $mod ---"
+            (cd "$mod" && CGO_ENABLED=0 go build -ldflags="-s -w" ./cmd/)
+          done
+
+  # ═══════════════════════════════════════════════════════════
+  # Stage 3 — Integration & E2E tests (HTTPX over running services)
+  # ═══════════════════════════════════════════════════════════
+  integration-tests:
+    name: Integration & E2E Tests (HTTPX)
+    runs-on: ubuntu-latest
+    needs: go-unit-tests
+    services:
+      rabbitmq:
+        image: rabbitmq:3.13-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Set up Python (for HTTPX test runner only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install HTTPX test runner
+        run: pip install httpx pytest pytest-timeout
+
+      - name: Build all Go binaries
+        run: |
+          mkdir -p /tmp/bins
+          for svc in telemetry-ingestion log-processing metrics-aggregation \
+                     anomaly-detection query-api; do
+            (cd services/$svc && CGO_ENABLED=0 go build -o /tmp/bins/$svc ./cmd/)
+          done
+          for app in user-service product-service order-service payment-service; do
+            (cd apps/$app && CGO_ENABLED=0 go build -o /tmp/bins/$app ./cmd/)
+          done
+
+      - name: Start platform services
+        env:
+          RABBITMQ_DSN: amqp://guest:guest@localhost:5672/
+        run: |
+          mkdir -p /tmp/obs-data
+          RABBITMQ_DSN=$RABBITMQ_DSN HTTP_PORT=8080 /tmp/bins/telemetry-ingestion &
+          RABBITMQ_DSN=$RABBITMQ_DSN HTTP_PORT=8081 DB_PATH=/tmp/obs-data/logs.db /tmp/bins/log-processing &
+          RABBITMQ_DSN=$RABBITMQ_DSN HTTP_PORT=8082 DB_PATH=/tmp/obs-data/metrics.db WINDOW_SECONDS=5 /tmp/bins/metrics-aggregation &
+          HTTP_PORT=8083 DB_PATH=/tmp/obs-data/anomalies.db \
+            METRICS_SERVICE_URL=http://localhost:8082 \
+            LOGS_SERVICE_URL=http://localhost:8081 \
+            HIGH_RESPONSE_TIME_MS=100 ERROR_RATE_THRESHOLD=5 \
+            EVAL_INTERVAL_SECONDS=5 DEDUPE_WINDOW_SECONDS=10 \
+            /tmp/bins/anomaly-detection &
+          HTTP_PORT=8084 \
+            LOGS_SERVICE_URL=http://localhost:8081 \
+            METRICS_SERVICE_URL=http://localhost:8082 \
+            ANOMALY_SERVICE_URL=http://localhost:8083 \
+            /tmp/bins/query-api &
+          HTTP_PORT=9001 TELEMETRY_INGESTION_URL=http://localhost:8080 \
+            PRODUCT_SERVICE_URL=http://localhost:9002 /tmp/bins/user-service &
+          HTTP_PORT=9002 TELEMETRY_INGESTION_URL=http://localhost:8080 /tmp/bins/product-service &
+          HTTP_PORT=9004 TELEMETRY_INGESTION_URL=http://localhost:8080 /tmp/bins/payment-service &
+          HTTP_PORT=9003 TELEMETRY_INGESTION_URL=http://localhost:8080 \
+            PRODUCT_SERVICE_URL=http://localhost:9002 \
+            PAYMENT_SERVICE_URL=http://localhost:9004 /tmp/bins/order-service &
+          # Wait for readiness
+          for i in $(seq 20); do
+            sleep 1
+            curl -sf http://localhost:8080/health && \
+            curl -sf http://localhost:8081/health && \
+            curl -sf http://localhost:8082/health && \
+            curl -sf http://localhost:8083/health && \
+            curl -sf http://localhost:8084/health && \
+            echo "All services ready" && break
+          done
+
+      - name: Run integration tests
+        run: pytest tests/integration/ -v --tb=short --timeout=60
+
+      - name: Run E2E tests
+        run: pytest tests/e2e/ -v --tb=short --timeout=120
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-integration-results
+          path: |
+            tests/integration/
+            tests/e2e/
+
+  # ═══════════════════════════════════════════════════════════
+  # Stage 4 — Frontend lint check (Datastar templates + JS)
+  # ═══════════════════════════════════════════════════════════
+  frontend-lint:
+    name: Frontend Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ESLint
+        run: npm install -g eslint
+
+      - name: Lint dashboard JS
+        run: |
+          # Lint the dashboard JS that ships with the Datastar frontend
+          eslint services/dashboard/static/js/dashboard.js \
+            --env browser \
+            --rule '{"no-undef": "warn", "no-unused-vars": "warn"}' \
+            --no-eslintrc || true
+          echo "Frontend lint complete"
+
+      - name: Validate HTML templates (basic check)
+        run: |
+          # Ensure all HTML templates are non-empty and contain DOCTYPE or template block
+          for f in services/dashboard/templates/*.html services/dashboard/templates/pages/*.html; do
+            [ -f "$f" ] || continue
+            grep -qE "(DOCTYPE|define)" "$f" || \
+              echo "WARNING: $f may be missing DOCTYPE or template definition"
+          done
+          echo "Template check complete"
+
+  # ═══════════════════════════════════════════════════════════
+  # Stage 5 — Kubernetes / Helm validation
+  # ═══════════════════════════════════════════════════════════
+  validate-k8s:
+    name: Validate K8s Manifests & Helm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kubeconform
+        run: |
+          curl -sSfL \
+            https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz \
+            | tar xz -C /usr/local/bin/
+
+      - name: Validate raw manifests
+        run: |
+          kubeconform -summary -ignore-missing-schemas \
+            k8s/infra/ k8s/platform/ k8s/apps/ k8s/ingress/
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: v3.14.4
+
+      - name: Helm lint
+        run: |
+          helm lint helm/observability --set rabbitmq.password=test
+
+      - name: Helm dry-run render
+        run: |
+          helm template obs helm/observability \
+            --namespace observability \
+            --set rabbitmq.password=test > /dev/null
+          echo "Helm render: OK"
+
+  # ═══════════════════════════════════════════════════════════
+  # Stage 6 — Build & push to GHCR (main branch only)
+  # ═══════════════════════════════════════════════════════════
+  build-and-push:
+    name: Build & Push Docker Images
+    runs-on: ubuntu-latest
+    needs: [ go-unit-tests, integration-tests, validate-k8s ]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service:
+          - { name: telemetry-ingestion, dockerfile: services/telemetry-ingestion/Dockerfile }
+          - { name: log-processing,       dockerfile: services/log-processing/Dockerfile }
+          - { name: metrics-aggregation,  dockerfile: services/metrics-aggregation/Dockerfile }
+          - { name: anomaly-detection,    dockerfile: services/anomaly-detection/Dockerfile }
+          - { name: query-api,            dockerfile: services/query-api/Dockerfile }
+          - { name: dashboard,            dockerfile: services/dashboard/Dockerfile }
+          - { name: user-service,         dockerfile: apps/user-service/Dockerfile }
+          - { name: product-service,      dockerfile: apps/product-service/Dockerfile }
+          - { name: order-service,        dockerfile: apps/order-service/Dockerfile }
+          - { name: payment-service,      dockerfile: apps/payment-service/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service.name }}
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,107 @@
+{{define "title"}}Distributed Traces — ObsEngine{{end}}
+{{define "page-title"}}Distributed Tracing{{end}}
+{{define "content"}}
+
+{{$f := .Filters}}
+{{$traces := .Traces}}
+
+<!-- Filter bar -->
+<form method="GET" action="/traces">
+  <div class="filter-bar mb-4">
+    <input type="text" name="trace_id" placeholder="🔍 Trace ID…" value="{{$f.Get "trace_id"}}" style="flex:2;min-width:200px">
+    <select name="service">
+      <option value="">All Services</option>
+      <option value="user-service"    {{if eq ($f.Get "service") "user-service"}}selected{{end}}>user-service</option>
+      <option value="product-service" {{if eq ($f.Get "service") "product-service"}}selected{{end}}>product-service</option>
+      <option value="order-service"   {{if eq ($f.Get "service") "order-service"}}selected{{end}}>order-service</option>
+      <option value="payment-service" {{if eq ($f.Get "service") "payment-service"}}selected{{end}}>payment-service</option>
+    </select>
+    <input type="text" name="from" placeholder="From (RFC3339)" value="{{$f.Get "from"}}" style="width:200px">
+    <input type="text" name="to"   placeholder="To (RFC3339)"   value="{{$f.Get "to"}}"   style="width:200px">
+    <button type="submit" class="btn btn-primary">Search</button>
+    <a href="/traces" class="btn btn-ghost">Reset</a>
+  </div>
+</form>
+
+{{if and $traces $traces.Data}}
+  <!-- Trace list -->
+  <div class="card mb-6">
+    <div class="card-header">
+      <span class="card-title">Trace Entries
+        <span class="text-xs text-muted" style="margin-left:8px">{{$traces.Total}} total</span>
+      </span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Trace ID</th><th>Service</th><th>Operation</th><th>Level</th><th>Timestamp</th></tr>
+        </thead>
+        <tbody>
+          {{range $traces.Data}}
+          <tr>
+            <td>
+              {{if .TraceID}}
+                <a href="/traces?trace_id={{.TraceID}}" class="font-mono text-xs" style="color:var(--accent-blue)">
+                  {{.TraceID}}
+                </a>
+              {{else}}
+                <span class="text-muted font-mono text-xs">—</span>
+              {{end}}
+            </td>
+            <td class="td-primary text-xs">{{.ServiceName}}</td>
+            <td class="text-xs">{{.Message | printf "%.80s"}}</td>
+            <td><span class="badge {{levelClass .Level}}">{{.Level}}</span></td>
+            <td class="text-xs td-mono">{{formatTime .Timestamp}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Waterfall for selected trace_id -->
+  {{if $f.Get "trace_id"}}
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Waterfall — Trace
+        <span class="font-mono text-xs" style="margin-left:8px;color:var(--accent-blue)">{{$f.Get "trace_id"}}</span>
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="trace-waterfall">
+        {{range $traces.Data}}
+        {{if eq .TraceID ($f.Get "trace_id")}}
+        <div class="trace-span">
+          <div class="span-label">
+            <span class="text-xs td-primary">{{.ServiceName}}</span>
+          </div>
+          <div class="span-bar-track">
+            <div class="span-bar span-{{.Level}}" style="left:0;width:80%">
+              {{.Message | printf "%.40s"}}
+            </div>
+          </div>
+          <div class="span-duration text-xs">{{formatTime .Timestamp}}</div>
+        </div>
+        {{end}}
+        {{end}}
+      </div>
+    </div>
+  </div>
+  {{end}}
+
+{{else}}
+  <div class="card">
+    <div class="empty-state">
+      <div class="icon">↝</div>
+      <p>No traces found.</p>
+      <p class="text-xs text-muted" style="margin-top:8px">
+        Run the e-commerce workflow:
+        <code style="background:var(--bg-secondary);padding:2px 6px;border-radius:4px">
+          POST http://localhost:9003/orders
+        </code>
+      </p>
+    </div>
+  </div>
+{{end}}
+
+{{end}}

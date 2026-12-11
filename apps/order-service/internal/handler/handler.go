@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -229,8 +228,9 @@ func (h *Handler) checkProductAvailability(ctx context.Context, productID string
 		return false, fmt.Errorf("product service returned %d", resp.StatusCode)
 	}
 	var result availabilityResponse
-	io.Copy(io.Discard, resp.Body)
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return false, fmt.Errorf("decode availability response: %w", err)
+	}
 	return result.Available, nil
 }
 

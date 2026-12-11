@@ -1,6 +1,7 @@
 go 1.22.0
 
 use (
+	./apps/ecommerce-ui
 	./apps/order-service
 	./apps/payment-service
 	./apps/product-service

@@ -353,6 +353,39 @@ services:
   # SAMPLE E-COMMERCE APPS  (Phase 2)
   # ════════════════════════════════════════════════════════════
 
+  ecommerce-ui:
+    build:
+      context: .
+      dockerfile: apps/ecommerce-ui/Dockerfile
+    image: obs/ecommerce-ui:latest
+    container_name: obs-ecommerce-ui
+    <<: *restart
+    ports:
+      - "9090:9090"
+    environment:
+      HTTP_PORT: "9090"
+      USER_SERVICE_URL:    "http://user-service:9001"
+      PRODUCT_SERVICE_URL: "http://product-service:9002"
+      ORDER_SERVICE_URL:   "http://order-service:9003"
+      PAYMENT_SERVICE_URL: "http://payment-service:9004"
+      TEMPLATES_DIR: "/app/templates"
+      STATIC_DIR:    "/app/static"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/health"]
+      <<: *hc-defaults
+    networks:
+      - obs-net
+    logging: *default-logging
+
   user-service:
     build:
       context: .

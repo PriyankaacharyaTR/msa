@@ -1,0 +1,56 @@
+{{define "title"}}Users — ShopEngine{{end}}
+{{define "content"}}
+<div class="page">
+
+  <div class="flex items-center justify-between mb-6">
+    <div class="section-title" style="margin-bottom:0">👤 Users</div>
+    <button class="btn btn-primary btn-sm" onclick="document.getElementById('create-user-form').style.display='block';this.style.display='none'">
+      + Add User
+    </button>
+  </div>
+
+  <!-- Create user form (hidden by default) -->
+  <div id="create-user-form" style="display:none;background:var(--bg-elevated);border:1px solid var(--border);border-radius:12px;padding:24px;margin-bottom:28px">
+    <div style="font-weight:700;margin-bottom:16px">New User</div>
+    <form data-on-submit="@post('/api/users', {contentType: 'form'})">
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end">
+        <div class="form-group" style="margin:0">
+          <label class="form-label">Name</label>
+          <input type="text" name="name" class="form-control" placeholder="Alice Chen" required>
+        </div>
+        <div class="form-group" style="margin:0">
+          <label class="form-label">Email</label>
+          <input type="email" name="email" class="form-control" placeholder="alice@example.com" required>
+        </div>
+        <button type="submit" class="btn btn-teal">Create</button>
+      </div>
+    </form>
+    <div id="user-create-result" class="toast-zone" style="margin-top:12px"></div>
+  </div>
+
+  <!-- User grid -->
+  {{if .Users}}
+  <div class="user-grid" id="user-list">
+    {{range .Users}}
+    <div class="user-card" id="user-{{.ID}}">
+      <div class="user-avatar">{{printf "%.1s" .Name}}</div>
+      <div class="user-info">
+        <div class="name">{{.Name}}</div>
+        <div class="email">{{.Email}}</div>
+        <div class="uid">{{.ID}}</div>
+      </div>
+      <div style="margin-left:auto">
+        <a href="/orders?user_id={{.ID}}" class="btn btn-ghost btn-sm">Orders</a>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty-state">
+    <div class="icon">👤</div>
+    <p>No users yet. Create one above.</p>
+  </div>
+  {{end}}
+
+</div>
+{{end}}

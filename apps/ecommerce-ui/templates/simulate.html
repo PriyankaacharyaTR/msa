@@ -1,0 +1,112 @@
+{{define "title"}}Simulate — ShopEngine{{end}}
+{{define "content"}}
+<div class="page">
+
+  <div style="background:rgba(239,71,111,0.06);border:1px solid rgba(239,71,111,0.2);border-radius:12px;padding:16px 20px;margin-bottom:28px;display:flex;align-items:center;gap:12px">
+    <span style="font-size:1.5rem">⚠️</span>
+    <div>
+      <div style="font-weight:700;color:var(--red)">Fault Injection Panel</div>
+      <div style="font-size:0.8rem;color:var(--text-sub)">These scenarios generate real telemetry. Watch the <a href="http://localhost:8085/alerts" target="_blank" style="color:var(--teal)">Observability Dashboard</a> for alerts after ~30 seconds.</div>
+    </div>
+  </div>
+
+  <!-- Result zone -->
+  <div id="sim-result" class="toast-zone"></div>
+
+  <div class="section-title">🧪 Failure Scenarios</div>
+
+  <div class="sim-grid">
+
+    <!-- Error Burst -->
+    <div class="sim-card">
+      <div class="sim-icon">💥</div>
+      <div class="danger-label">Triggers: error_rate alert</div>
+      <h3>Error Burst</h3>
+      <p>Floods the platform with error-level logs. The anomaly detector will generate an error_rate alert within 30s.</p>
+      <form data-on-submit="@post('/api/simulate', {contentType: 'form'})">
+        <input type="hidden" name="scenario" value="error_burst">
+        <div class="form-group">
+          <label class="form-label">Error Count</label>
+          <input type="number" name="count" class="form-control" value="60" min="10" max="200">
+        </div>
+        <button type="submit" class="btn btn-danger" style="width:100%">🔴 Trigger Error Burst</button>
+      </form>
+    </div>
+
+    <!-- High Traffic -->
+    <div class="sim-card">
+      <div class="sim-icon">📈</div>
+      <div class="danger-label">Triggers: traffic_spike metric</div>
+      <h3>High Traffic Burst</h3>
+      <p>Emits a large burst of synthetic requests and high-latency response_time metrics to the platform.</p>
+      <form data-on-submit="@post('/api/simulate', {contentType: 'form'})">
+        <input type="hidden" name="scenario" value="high_traffic">
+        <div class="form-group">
+          <label class="form-label">Request Count</label>
+          <input type="number" name="count" class="form-control" value="50" min="10" max="200">
+        </div>
+        <button type="submit" class="btn btn-danger" style="width:100%;background:rgba(255,140,66,0.15);color:var(--orange);border-color:rgba(255,140,66,0.3)">
+          🟠 Trigger Traffic Spike
+        </button>
+      </form>
+    </div>
+
+    <!-- Normal Orders -->
+    <div class="sim-card">
+      <div class="sim-icon">✅</div>
+      <div class="danger-label" style="color:var(--green)">Normal traffic</div>
+      <h3>Generate Orders</h3>
+      <p>Places real orders through the full workflow to generate normal telemetry. Good baseline before testing failures.</p>
+      <div id="batch-order-result" class="toast-zone" style="margin-bottom:12px"></div>
+      <button class="btn btn-primary" style="width:100%" onclick="batchOrders()">
+        🛒 Place 5 Orders
+      </button>
+    </div>
+
+    <!-- Instructions -->
+    <div class="sim-card" style="border-color:rgba(108,71,255,0.3)">
+      <div class="sim-icon">📊</div>
+      <div class="danger-label" style="color:var(--purple-light)">How to observe</div>
+      <h3>What to watch</h3>
+      <div style="font-size:0.8rem;color:var(--text-sub);line-height:1.7">
+        <div>1. Trigger a scenario above</div>
+        <div>2. Open <a href="http://localhost:8085/logs" target="_blank" style="color:var(--teal)">Logs page ↗</a> — filter by <code>payment-service</code></div>
+        <div>3. Wait 30s — check <a href="http://localhost:8085/alerts" target="_blank" style="color:var(--teal)">Alerts page ↗</a></div>
+        <div>4. <a href="http://localhost:8085/metrics" target="_blank" style="color:var(--teal)">Metrics page ↗</a> shows response time graphs</div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+async function batchOrders() {
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = '⏳ Placing orders…';
+  const resultZone = document.getElementById('batch-order-result');
+
+  const products = ['p-3', 'p-1', 'p-2'];
+  const users = ['u-1', 'u-2', 'u-3'];
+  let success = 0;
+
+  for (let i = 0; i < 5; i++) {
+    try {
+      const fd = new FormData();
+      fd.append('user_id', users[i % users.length]);
+      fd.append('product_id', products[i % products.length]);
+      fd.append('quantity', '1');
+      fd.append('amount', (39.99 + i * 10).toFixed(2));
+      const resp = await fetch('/api/order', { method: 'POST', body: fd });
+      if (resp.ok) success++;
+    } catch(_) {}
+    await new Promise(r => setTimeout(r, 300));
+  }
+
+  resultZone.innerHTML = `<div class="toast toast-success">✅ Placed ${success}/5 orders successfully!</div>`;
+  btn.disabled = false;
+  btn.textContent = '🛒 Place 5 Orders';
+}
+</script>
+{{end}}

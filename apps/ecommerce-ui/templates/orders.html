@@ -1,0 +1,94 @@
+{{define "title"}}Orders — ShopEngine{{end}}
+{{define "content"}}
+<div class="page">
+
+  <div class="flex items-center justify-between mb-6">
+    <div class="section-title" style="margin-bottom:0">📦 Order History</div>
+    <a href="/shop" class="btn btn-primary btn-sm">+ New Order</a>
+  </div>
+
+  <!-- Filter by user -->
+  <form method="GET" action="/orders" style="display:flex;gap:12px;align-items:center;margin-bottom:24px">
+    <select name="user_id" class="form-control" style="max-width:280px">
+      <option value="">All Users</option>
+      {{range .Users}}
+      <option value="{{.ID}}" {{if eq $.SelectedUser .ID}}selected{{end}}>
+        {{.Name}} ({{.ID}})
+      </option>
+      {{end}}
+    </select>
+    <button type="submit" class="btn btn-ghost btn-sm">Filter</button>
+    {{if .SelectedUser}}<a href="/orders" class="btn btn-ghost btn-sm">Clear</a>{{end}}
+  </form>
+
+  {{if .Orders}}
+  <!-- Stats -->
+  <div class="stats-bar mb-6">
+    <div class="stat-item">
+      <div class="stat-val text-purple">{{len .Orders}}</div>
+      <div class="stat-lbl">Total Orders</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-val" style="color:var(--green)">
+        {{$confirmed := 0}}
+        {{range .Orders}}{{if eq .Status "confirmed"}}{{$confirmed = add $confirmed 1}}{{end}}{{end}}
+        {{$confirmed}}
+      </div>
+      <div class="stat-lbl">Confirmed</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-val" style="color:var(--red)">
+        {{$failed := 0}}
+        {{range .Orders}}{{if eq .Status "failed"}}{{$failed = add $failed 1}}{{end}}{{end}}
+        {{$failed}}
+      </div>
+      <div class="stat-lbl">Failed</div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Order ID</th>
+          <th>User</th>
+          <th>Product</th>
+          <th>Qty</th>
+          <th>Total</th>
+          <th>Status</th>
+          <th>Trace</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Orders}}
+        <tr>
+          <td class="td-mono">{{.ID}}</td>
+          <td class="td-main">{{.UserID}}</td>
+          <td>{{.ProductID}}</td>
+          <td>{{.Quantity}}</td>
+          <td style="font-weight:700;color:var(--purple-light)">${{printf "%.2f" .TotalPrice}}</td>
+          <td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+          <td>
+            {{if .TraceID}}
+            <a href="http://localhost:8085/traces?trace_id={{.TraceID}}" target="_blank"
+               class="font-mono text-purple" style="font-size:0.72rem;text-decoration:none">
+              {{printf "%.10s" .TraceID}}…
+            </a>
+            {{else}}—{{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  {{else}}
+  <div class="empty-state">
+    <div class="icon">📦</div>
+    <p>No orders yet.</p>
+    <a href="/shop" class="btn btn-primary" style="margin-top:16px">Start Shopping →</a>
+  </div>
+  {{end}}
+
+</div>
+{{end}}

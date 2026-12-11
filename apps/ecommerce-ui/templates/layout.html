@@ -1,0 +1,82 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{block "title" .}}ShopEngine{{end}}</title>
+  <link rel="stylesheet" href="/static/css/store.css">
+  <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v0.20.1/bundles/datastar.js"></script>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a href="/shop" class="navbar-brand">⚡ ShopEngine</a>
+  <div class="navbar-nav">
+    <a href="/shop"     class="nav-link {{if eq .Page "shop"}}active{{end}}">🛍 Shop</a>
+    <a href="/orders"   class="nav-link {{if eq .Page "orders"}}active{{end}}">📦 Orders</a>
+    <a href="/users"    class="nav-link {{if eq .Page "users"}}active{{end}}">👤 Users</a>
+    <a href="/simulate" class="nav-link {{if eq .Page "simulate"}}active{{end}}">🧪 Simulate</a>
+  </div>
+  <div class="navbar-right">
+    <a href="http://localhost:8085" target="_blank" class="obs-link">
+      <span class="obs-dot"></span> Observability
+    </a>
+  </div>
+</nav>
+
+<!-- Page content -->
+{{block "content" .}}{{end}}
+
+<!-- Order Modal (shared across pages) -->
+<div class="modal-backdrop" id="order-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">🛒 Place Order</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <form data-on-submit="@post('/api/order', {contentType: 'form'}); closeModal()">
+      <input type="hidden" name="product_id" id="modal-product-id">
+      <input type="hidden" name="amount"     id="modal-amount">
+
+      <div class="form-group">
+        <label class="form-label">Product</label>
+        <div id="modal-product-name" style="font-weight:700;font-size:1rem;color:var(--purple-light);padding:8px 0"></div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Select User</label>
+        <select name="user_id" class="form-control" required>
+          <option value="">— choose a user —</option>
+          {{range .Users}}
+          <option value="{{.ID}}">{{.Name}} ({{.ID}})</option>
+          {{end}}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Quantity</label>
+        <input type="number" name="quantity" class="form-control"
+               value="1" min="1" max="10" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Price</label>
+        <div id="modal-price-display" style="font-size:1.5rem;font-weight:800;color:var(--purple-light)"></div>
+      </div>
+
+      <div id="order-result"></div>
+
+      <div style="display:flex;gap:10px;margin-top:8px">
+        <button type="submit" class="btn btn-primary btn-lg" style="flex:1">
+          ⚡ Confirm Order
+        </button>
+        <button type="button" class="btn btn-ghost btn-lg" onclick="closeModal()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/static/js/store.js"></script>
+</body>
+</html>{{end}}

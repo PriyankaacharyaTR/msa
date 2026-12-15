@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -25,7 +26,7 @@ func New(userURL, productURL, orderURL, paymentURL string) *Client {
 		productURL: productURL,
 		orderURL:   orderURL,
 		paymentURL: paymentURL,
-		http:       &http.Client{Timeout: 10 * time.Second},
+		http:       &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
@@ -39,27 +40,37 @@ type User struct {
 }
 
 type Product struct {
-	ID    string  `json:"id"`
-	Name  string  `json:"name"`
-	Price float64 `json:"price"`
-	Stock int     `json:"stock"`
+	Category    string   `json:"category"`
+	Brand       string   `json:"brand"`
+	Image       string   `json:"image"`
+	ListPrice   float64  `json:"list_price"`
+	Rating      float64  `json:"rating"`
+	Reviews     int      `json:"reviews"`
+	Description string   `json:"description"`
+	Sizes       []string `json:"sizes"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Price       float64  `json:"price"`
+	Stock       int      `json:"stock"`
 }
 
 type Order struct {
-	ID         string  `json:"id"`
-	UserID     string  `json:"user_id"`
-	ProductID  string  `json:"product_id"`
-	Quantity   int     `json:"quantity"`
-	TotalPrice float64 `json:"total_price"`
-	Status     string  `json:"status"`
-	TraceID    string  `json:"trace_id,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	Size       string    `json:"size,omitempty"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	ProductID  string    `json:"product_id"`
+	Quantity   int       `json:"quantity"`
+	TotalPrice float64   `json:"total_price"`
+	Status     string    `json:"status"`
+	TraceID    string    `json:"trace_id,omitempty"`
 }
 
 type Payment struct {
-	ID       string  `json:"payment_id"`
-	OrderID  string  `json:"order_id"`
-	Amount   float64 `json:"amount"`
-	Status   string  `json:"status"`
+	ID      string  `json:"payment_id"`
+	OrderID string  `json:"order_id"`
+	Amount  float64 `json:"amount"`
+	Status  string  `json:"status"`
 }
 
 type OrderResult struct {
@@ -69,19 +80,14 @@ type OrderResult struct {
 	Error   string  `json:"error,omitempty"`
 }
 
-type SimulateResult struct {
-	Scenario string `json:"scenario"`
-	Status   string `json:"status"`
-	Message  string `json:"message"`
-}
-
 // ---- users ------------------------------------------------------------------
 
 func (c *Client) ListUsers() ([]User, error) {
 	var resp struct {
 		Data []User `json:"data"`
 	}
-	return resp.Data, c.get(c.userURL+"/users", &resp)
+	err := c.get(c.userURL+"/users", &resp)
+	return resp.Data, err
 }
 
 func (c *Client) CreateUser(name, email string) (*User, error) {
@@ -95,31 +101,49 @@ func (c *Client) ListProducts() ([]Product, error) {
 	var resp struct {
 		Data []Product `json:"data"`
 	}
-	return resp.Data, c.get(c.productURL+"/products", &resp)
+	err := c.get(c.productURL+"/products", &resp)
+	return resp.Data, err
+}
+
+func (c *Client) GetUser(id string) (*User, error) {
+	var u User
+	err := c.get(c.userURL+"/users/"+url.PathEscape(id), &u)
+	return &u, err
+}
+
+type Delivery struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	City    string `json:"city"`
+	Postal  string `json:"postal"`
+	Country string `json:"country"`
 }
 
 // ---- orders -----------------------------------------------------------------
 
-func (c *Client) CreateOrder(userID, productID string, qty int, amount float64) (*OrderResult, error) {
+func (c *Client) CreateOrder(userID, productID string, qty int, amount float64, size string, delivery *Delivery) (*OrderResult, error) {
 	var result OrderResult
 	err := c.post(c.orderURL+"/orders", map[string]interface{}{
 		"user_id":    userID,
 		"product_id": productID,
 		"quantity":   qty,
 		"amount":     amount,
+		"size":       size,
+		"delivery":   delivery,
 	}, &result)
 	return &result, err
 }
 
 func (c *Client) ListOrders(userID string) ([]Order, error) {
-	url := c.orderURL + "/orders"
+	endpoint := c.orderURL + "/orders"
 	if userID != "" {
-		url += "?user_id=" + userID
+		endpoint += "?user_id=" + url.QueryEscape(userID)
 	}
 	var resp struct {
 		Data []Order `json:"data"`
 	}
-	return resp.Data, c.get(url, &resp)
+	err := c.get(endpoint, &resp)
+	return resp.Data, err
 }
 
 // ---- payments ---------------------------------------------------------------
@@ -128,18 +152,8 @@ func (c *Client) ListPayments() ([]Payment, error) {
 	var resp struct {
 		Data []Payment `json:"data"`
 	}
-	return resp.Data, c.get(c.paymentURL+"/payments", &resp)
-}
-
-// ---- simulation -------------------------------------------------------------
-
-func (c *Client) TriggerSimulation(scenario string, count int) (*SimulateResult, error) {
-	var result SimulateResult
-	err := c.post(c.paymentURL+"/simulate", map[string]interface{}{
-		"scenario": scenario,
-		"count":    count,
-	}, &result)
-	return &result, err
+	err := c.get(c.paymentURL+"/payments", &resp)
+	return resp.Data, err
 }
 
 // ---- helpers ----------------------------------------------------------------
@@ -151,6 +165,11 @@ func (c *Client) get(url string, dest interface{}) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, resp.Status)
+	}
+
 	return json.Unmarshal(body, dest)
 }
 
@@ -162,5 +181,18 @@ func (c *Client) post(url string, payload interface{}, dest interface{}) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode >= 400 {
+		var errResp struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		json.Unmarshal(body, &errResp)
+		if errResp.Message != "" {
+			return fmt.Errorf("%s", errResp.Message)
+		}
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, resp.Status)
+	}
+
 	return json.Unmarshal(body, dest)
 }

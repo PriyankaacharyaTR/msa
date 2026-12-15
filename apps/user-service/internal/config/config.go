@@ -10,8 +10,6 @@ type Config struct {
 	TelemetryURL      string
 	OTLPEndpoint      string
 	Environment       string
-	// Failure simulation flags
-	SimulateSlowDB    bool
 }
 
 // Load reads environment variables.
@@ -22,7 +20,6 @@ func Load() *Config {
 		TelemetryURL:      getEnv("TELEMETRY_INGESTION_URL", "http://localhost:8080"),
 		OTLPEndpoint:      getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "otel-collector:4318"),
 		Environment:       getEnv("ENVIRONMENT", "development"),
-		SimulateSlowDB:    getEnv("SIMULATE_SLOW_DB", "") == "true",
 	}
 }
 

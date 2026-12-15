@@ -253,13 +253,15 @@ Cross-service trace propagation: order-service calls payment-service with `trace
 
 ## Docker Setup
 
+For an existing installation, keep your current `.env`. Before upgrading a broker created without a fixed hostname, run `docker inspect obs-rabbitmq --format '{{.Config.Hostname}}'` and set `RABBITMQ_HOSTNAME` in `.env` to that value. RabbitMQ uses the node name to find saved queues in its volume. New installations default to `rabbitmq`.
+
 ```bash
-# 1. Configure secrets
+# 1. Configure secrets on first installation only
 cp .env.example .env
 # Edit .env — set RABBITMQ_USER, RABBITMQ_PASS
 
-# 2. Start the full stack (builds all 10 images)
-docker compose up --build
+# 2. Start the full stack
+docker compose up --build -d --wait
 
 # 3. Access
 open http://localhost          # dashboard via Nginx
@@ -271,29 +273,67 @@ curl http://localhost/health
 curl http://localhost:8085/health
 ```
 
-**Ports at a glance:**
+On a slow Docker Desktop startup, run `docker compose up -d --wait --wait-timeout 210 rabbitmq` first, followed by `docker compose up -d --wait`. The broker health check waits for the AMQP port to accept connections. Check `docker compose ps -a` and `docker compose logs --tail 50 rabbitmq` if it still fails. Keep the named volumes when troubleshooting.
 
-| Service | Host port |
+**Local service links**
+
+| Service | URL |
 |---|---|
-| Nginx (entry point) | 80 |
-| Telemetry Ingestion | 8080 |
-| Log Processing | 8081 |
-| Metrics Aggregation | 8082 |
-| Anomaly Detection | 8083 |
-| Query API | 8084 |
-| Dashboard | 8085 |
-| RabbitMQ management | 15672 |
-| OTel Collector HTTP | 4318 |
-| Prometheus | 9090 |
-| Grafana | 3000 |
-| User Service | 9001 |
-| Product Service | 9002 |
-| Order Service | 9003 |
-| Payment Service | 9004 |
+| Nginx entry point | [Dashboard via Nginx](http://localhost/) |
+| Dashboard | [ObsEngine](http://localhost:8085/) |
+| Grafana | [Observability Platform dashboard](http://localhost:3000/d/obs-platform-overview/observability-platform) |
+| Prometheus | [Queries](http://localhost:9090/graph) · [Scrape targets](http://localhost:9090/targets) |
+| RabbitMQ management | [Telemetry queues](http://localhost:15672/#/queues) |
+| Loki | [Readiness](http://127.0.0.1:3100/ready) |
+| Tempo | [Readiness](http://127.0.0.1:3200/ready) |
+| OTel Collector | [Application metrics](http://localhost:8888/metrics) · [Collector metrics](http://127.0.0.1:8889/metrics) · OTLP/gRPC `localhost:4317` · OTLP/HTTP `localhost:4318` |
+| Vector | [Health](http://localhost:8686/health) · Ingest `http://localhost:8687` |
+| cAdvisor | [Docker host metrics](http://localhost:8086/) |
+| Telemetry Ingestion | [Health](http://localhost:8080/health) |
+| Log Processing | [Health](http://localhost:8081/health) |
+| Metrics Aggregation | [Health](http://localhost:8082/health) |
+| Anomaly Detection | [Health](http://localhost:8083/health) |
+| Query API | [Service health](http://localhost:8084/api/v1/services/health) |
+| ShopEngine | [Shop](http://localhost:9005/shop) |
+| User Service | [Users](http://localhost:9001/users) |
+| Product Service | [Products](http://localhost:9002/products) |
+| Order Service | [Orders](http://localhost:9003/orders) |
+| Payment Service | [Payments](http://localhost:9004/payments) |
+
+Place an order in ShopEngine and allow about 30 seconds for export and scraping.
+Grafana shows Prometheus charts, Loki logs, and recent Tempo traces. In Grafana Explore,
+query Loki with `{service="order-service"}` or search Tempo by the trace ID on the order
+receipt. In Prometheus, query `order_created_total` to see completed orders.
+
+RabbitMQ carries logs, metrics, and traces to the platform consumers. Check the publish
+and delivery rates on each queue while generating traffic. A queue depth of zero is
+normal when consumers keep up. Loki and Tempo retain new telemetry for seven days in
+their Docker volumes.
 
 ---
 
 ## Kubernetes Deployment
+
+### Single-node kind cluster on Docker Desktop
+
+Build the project images with `docker compose build` and create the cluster with
+`kind create cluster --name observability`. Load the local `obs/*:latest` images into
+the `observability` cluster with `kind load docker-image --name observability`, then apply
+the local overlay from the repository root:
+
+```powershell
+kubectl kustomize k8s/local --load-restrictor LoadRestrictionsNone |
+    kubectl --context kind-observability apply -f -
+kubectl --context kind-observability -n observability wait --for=condition=Available deployment --all --timeout=5m
+kubectl --context kind-observability -n observability rollout status statefulset/rabbitmq --timeout=5m
+docker compose stop
+powershell -ExecutionPolicy Bypass -File k8s/local/forward.ps1
+```
+
+The forwards serve the same ShopEngine, ObsEngine, Grafana, Prometheus, and RabbitMQ
+links in the local service table. They bind to loopback and run until their
+`kubectl` processes exit. Restart the forwards after a pod or Windows restart.
+The kind cluster uses separate persistent volumes from Docker Compose.
 
 ### Quick start with Helm (Minikube)
 
@@ -402,78 +442,49 @@ python -m venv .venv
 .venv/bin/pytest tests/e2e/ -v --timeout=120
 ```
 
-### Fault tolerance scenarios (manual)
+### Shopping in ShopEngine
+
+Open [ShopEngine](http://localhost:9005/shop) after starting the stack. If you already built the previous images, rebuild the storefront, order service and product service together with `docker compose up -d --build ecommerce-ui order-service product-service`.
+
+1. Search for headphones, compare prices, save an item with the heart button and add it to the cart. For footwear or clothing, select a size on the product page.
+2. Select a sample shopper or create a profile. Use sample address details at checkout. Payments are simulated and no card details are collected.
+3. Place the order and open **Orders**. Each product and size combination gets its own order, payment and trace. Use **View trace** to investigate a request in ObsEngine. Select **All profiles** to include simulation orders.
+
+The product service embeds [32 products](apps/product-service/internal/store/catalog.json) across eight categories. Images ship with the UI. Ratings, review counts and discounts are sample data. **Bestsellers** uses review counts as a proxy for popularity. **Trending** and **Featured** are curated. Device-local cart, wishlist and recent views influence recommendations.
+
+Shopper profiles are shared demo records without authentication. The Go services keep orders, inventory and profiles in memory, so use one replica of each for a consistent demonstration. Restarting a service resets its data. A commercial deployment needs persistent shared storage, authenticated accounts, access controls, payment integration, and idempotent order and inventory recovery.
+
+### Fault simulations in ShopEngine
+
+Open [Simulate](http://localhost:9005/simulate) after starting the updated application. Choose **Run once** or **Run 5 times**. **Stop after this request** cancels the remaining tests. Each fault applies only to the selected test requests. Ordinary checkouts stay independent. No environment flags, restarts or manual API calls are needed.
+
+- **Normal checkout** places a sample order. Compare it with **Slow database** using the payment or order target. The user and product targets perform standalone lookups.
+- **Payment failure** lets you set a decline probability from 0 to 100%. At 100% every test payment is declined.
+- **Payment timeout** exceeds the order client's 10-second deadline. **Order error** returns HTTP 500 before the payment step.
+- **Error burst** and **High traffic** accept a count of 1 to 200. They submit synthetic telemetry without creating orders.
+
+The results show the downstream response code, duration and a trace link when available. The panel uses the application's HTTP APIs. Keep these demo endpoints private.
+
+### Kubernetes pod recovery
 
 ```bash
-# Scenario 1 — Slow Payment Service (triggers response_time anomaly)
-docker compose -f docker-compose.yml -f docker-compose.simulate.yml up -d payment-service
-# After 1 min, check: curl http://localhost:8083/api/v1/anomalies?type=high_response_time
-
-# Scenario 2 — Error burst (triggers error_rate anomaly)
-curl -X POST http://localhost:9004/simulate \
-  -H "Content-Type: application/json" \
-  -d '{"scenario":"error_burst","count":60}'
-sleep 35
-curl "http://localhost:8083/api/v1/alerts?status=open"
-
-# Scenario 3 — Kubernetes pod self-healing
 POD=$(kubectl get pods -n observability -l app.kubernetes.io/name=log-processing \
   -o jsonpath='{.items[0].metadata.name}')
 kubectl delete pod $POD -n observability
 kubectl get pods -n observability -w   # watch recreation
-
-# Scenario 4 — Traffic spike simulation
-curl -X POST http://localhost:9004/simulate \
-  -d '{"scenario":"high_traffic","count":200}' \
-  -H "Content-Type: application/json"
 ```
 
 ---
 
 ## Final Demonstration Scenario
 
-```bash
-# 1. Start everything
-docker compose up --build
-
-# 2. Generate normal traffic — place 10 orders
-for i in $(seq 1 10); do
-  curl -s -X POST http://localhost:9003/orders \
-    -H "Content-Type: application/json" \
-    -d '{"user_id":"u-1","product_id":"p-1","quantity":1,"amount":79.99}' > /dev/null
-  sleep 1
-done
-
-# 3. Open dashboard — http://localhost (or :8085)
-# Navigate to: Overview → Logs → Metrics → Traces
-
-# 4. Introduce payment delay
-docker compose stop payment-service
-docker compose run -d -e SIMULATE_SLOW_DB=true -e HTTP_PORT=9004 payment-service
-
-# 5. Place more orders — response time rises
-for i in $(seq 1 5); do
-  curl -s -X POST http://localhost:9003/orders \
-    -H "Content-Type: application/json" \
-    -d '{"user_id":"u-1","product_id":"p-1","quantity":1,"amount":79.99}' > /dev/null
-done
-
-# 6. Watch Metrics page — response_time P95 spikes
-
-# 7. Wait 30s — check Alerts page for high_response_time alert
-
-# 8. Inspect error logs on Logs page (service=payment-service level=error)
-
-# 9. Click trace_id on Logs page → Traces waterfall shows slow payment span
-
-# 10. Kubernetes recovery demo
-kubectl delete pod -l app.kubernetes.io/name=log-processing -n observability
-kubectl get pods -n observability -w
-# → Pod disappears, new one starts within ~15s
-
-# 11. GitHub Actions
-# Push to main → Actions tab → watch all 6 stages complete
-```
+1. Start the stack with `docker compose up --build -d`.
+2. Open [Simulate](http://localhost:9005/simulate) and run five normal checkouts.
+3. Choose **Slow database**, select **Payment processing** and run five more.
+4. Open [Metrics](http://localhost:8085/metrics) and compare payment `response_time` P95 across windows.
+5. Inspect [Alerts](http://localhost:8085/alerts) after the next evaluation. Alert creation depends on the measured P95 and deduplication window.
+6. Open a checkout trace and compare the payment and product spans in Grafana Tempo.
+7. Run a normal checkout again to demonstrate recovery.
 
 ---
 

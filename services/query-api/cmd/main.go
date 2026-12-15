@@ -25,7 +25,7 @@ func main() {
 
 	log.Printf("[query-api] starting on port %s", cfg.HTTPPort)
 
-	client := store.New(cfg.LogsServiceURL, cfg.MetricsServiceURL, cfg.AnomalyServiceURL)
+	client := store.New(cfg.LogsServiceURL, cfg.MetricsServiceURL, cfg.AnomalyServiceURL, cfg.TelemetryIngestionURL)
 	h := handler.New(client)
 
 	mux := http.NewServeMux()

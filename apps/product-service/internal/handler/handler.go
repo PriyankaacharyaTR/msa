@@ -2,6 +2,8 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,16 +24,14 @@ type Handler struct {
 	store    *store.Store
 	reporter *sharedobserv.Reporter
 	tracer   trace.Tracer
-	slowDB   bool
 }
 
 // New creates a Handler.
-func New(s *store.Store, rep *sharedobserv.Reporter, slowDB bool) *Handler {
+func New(s *store.Store, rep *sharedobserv.Reporter) *Handler {
 	return &Handler{
 		store:    s,
 		reporter: rep,
 		tracer:   otel.Tracer("product-service"),
-		slowDB:   slowDB,
 	}
 }
 
@@ -71,7 +71,7 @@ func (h *Handler) GetProduct(w http.ResponseWriter, r *http.Request) {
 	span.SetAttributes(attribute.String("product.id", id))
 
 	start := time.Now()
-	product, err := h.store.GetProduct(id, h.slowDB)
+	product, err := h.store.GetProduct(id, r.Header.Get("X-Shop-Simulation") == "slow_db")
 	duration := time.Since(start).Milliseconds()
 
 	h.reporter.SendMetric(ctx, "db.query.duration", float64(duration), "ms",
@@ -124,7 +124,7 @@ func (h *Handler) CheckAvailability(w http.ResponseWriter, r *http.Request) {
 		req.Quantity = 1
 	}
 
-	available, err := h.store.CheckStock(id, req.Quantity)
+	product, err := h.store.GetProduct(id, false)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
@@ -133,10 +133,11 @@ func (h *Handler) CheckAvailability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	span.SetAttributes(
-		attribute.Bool("product.available", available),
+		attribute.Bool("product.available", product.Stock >= req.Quantity),
 		attribute.Int("product.requested_qty", req.Quantity),
 	)
 
+	available := product.Stock >= req.Quantity
 	if !available {
 		h.reporter.SendLog(ctx, "warning",
 			fmt.Sprintf("product %s unavailable: insufficient stock for qty=%d", id, req.Quantity),
@@ -149,6 +150,8 @@ func (h *Handler) CheckAvailability(w http.ResponseWriter, r *http.Request) {
 		"product_id": id,
 		"quantity":   req.Quantity,
 		"available":  available,
+		"price":      product.Price,
+		"sizes":      product.Sizes,
 		"trace_id":   traceID(span),
 	})
 }
@@ -168,14 +171,40 @@ func (h *Handler) ReserveStock(w http.ResponseWriter, r *http.Request) {
 	span.SetAttributes(attribute.String("product.id", id))
 
 	var req struct {
-		Quantity int `json:"quantity"`
+		Quantity int    `json:"quantity"`
+		Action   string `json:"action"`
+		Token    string `json:"token"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Quantity <= 0 {
-		req.Quantity = 1
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "invalid reservation")
+		return
 	}
-
+	var token string
+	switch req.Action {
+	case "commit", "release":
+		if err := h.store.FinishHold(id, req.Token, req.Action == "commit"); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	case "hold":
+		var key [16]byte
+		if _, err := rand.Read(key[:]); err != nil {
+			writeError(w, 500, "could not reserve")
+			return
+		}
+		token = hex.EncodeToString(key[:])
+	case "":
+		if req.Quantity <= 0 {
+			req.Quantity = 1
+		}
+	default:
+		writeError(w, 400, "invalid stock action")
+		return
+	}
 	start := time.Now()
-	if err := h.store.ReserveStock(id, req.Quantity); err != nil {
+	if err := h.store.ReserveStock(id, req.Quantity, token); err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		h.reporter.SendLog(ctx, "error",
@@ -198,6 +227,7 @@ func (h *Handler) ReserveStock(w http.ResponseWriter, r *http.Request) {
 		"product_id": id,
 		"quantity":   req.Quantity,
 		"reserved":   true,
+		"token":      token,
 		"trace_id":   traceID(span),
 	})
 }

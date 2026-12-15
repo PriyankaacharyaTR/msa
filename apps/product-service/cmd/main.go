@@ -37,7 +37,7 @@ func main() {
 
 	reporter := sharedobserv.NewReporter("product-service", cfg.TelemetryURL)
 	s := store.New()
-	h := handler.New(s, reporter, cfg.SimulateSlowDB)
+	h := handler.New(s, reporter)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", h.Health)

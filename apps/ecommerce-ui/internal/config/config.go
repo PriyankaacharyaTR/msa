@@ -14,7 +14,7 @@ type Config struct {
 
 func Load() *Config {
 	return &Config{
-		HTTPPort:          getEnv("HTTP_PORT", "9090"),
+		HTTPPort:          getEnv("HTTP_PORT", "9005"),
 		UserServiceURL:    getEnv("USER_SERVICE_URL", "http://localhost:9001"),
 		ProductServiceURL: getEnv("PRODUCT_SERVICE_URL", "http://localhost:9002"),
 		OrderServiceURL:   getEnv("ORDER_SERVICE_URL", "http://localhost:9003"),

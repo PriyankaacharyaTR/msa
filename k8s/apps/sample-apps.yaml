@@ -211,8 +211,6 @@ spec:
           env:
             - name: HTTP_PORT
               value: "9004"
-            - name: SIMULATE_PAYMENT_FAILURE_RATE
-              value: "0"
           livenessProbe:
             httpGet: { path: /health, port: http }
             initialDelaySeconds: 10

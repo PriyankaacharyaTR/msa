@@ -225,8 +225,6 @@ spec:
           env:
             - name: HTTP_PORT
               value: {{ .Values.paymentService.port | quote }}
-            - name: SIMULATE_PAYMENT_FAILURE_RATE
-              value: {{ .Values.paymentService.simulatePaymentFailureRate | quote }}
           livenessProbe:
             httpGet: { path: /health, port: http }
             initialDelaySeconds: 10

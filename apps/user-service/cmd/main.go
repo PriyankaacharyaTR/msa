@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	sharedobserv "observability/shared/otel"
 	"observability/user-service/internal/config"
 	"observability/user-service/internal/handler"
 	"observability/user-service/internal/store"
-	sharedobserv "observability/shared/otel"
 )
 
 func main() {
@@ -42,7 +42,7 @@ func main() {
 	reporter := sharedobserv.NewReporter("user-service", cfg.TelemetryURL)
 
 	s := store.New()
-	h := handler.New(s, reporter, cfg.SimulateSlowDB)
+	h := handler.New(s, reporter)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", h.Health)

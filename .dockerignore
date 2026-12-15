@@ -1,0 +1,4 @@
+# Local Windows Go binaries are not inputs to the Linux builds.
+**/cmd.exe
+.git
+.env

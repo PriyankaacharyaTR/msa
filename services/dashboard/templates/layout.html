@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{block "title" .}}Observability Platform{{end}}</title>
+  <title>{{block "title" .}}ObsEngine — Observability Platform{{end}}</title>
+  <link rel="icon" href="/static/images/brand.svg">
   <link rel="stylesheet" href="/static/css/dashboard.css">
   <!-- Datastar — reactive hypermedia for SSE-driven updates -->
   <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v0.20.1/bundles/datastar.js"></script>
@@ -14,8 +15,13 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="sidebar-logo">
-      <h1>⬡ ObsEngine</h1>
-      <p>Observability Platform</p>
+      <div class="brand-row">
+        <img src="/static/images/brand.svg" alt="" width="30" height="33">
+        <div>
+          <h1>Obs<span>Engine</span></h1>
+          <p>Observability Platform</p>
+        </div>
+      </div>
     </div>
     <nav class="sidebar-nav">
       <div class="nav-section">Monitor</div>

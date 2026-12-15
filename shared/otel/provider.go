@@ -107,6 +107,11 @@ func (p *Provider) Shutdown(ctx context.Context) {
 }
 
 // buildResource constructs an OTel Resource describing this service.
+//
+// Only stable service-identity attributes are included. The collector's
+// prometheus exporter converts every resource attribute into a metric label,
+// so process/OS attributes (pid, command path, descriptors, ...) would blow
+// up Prometheus label cardinality on every restart and slow its queries.
 func buildResource(ctx context.Context, cfg Config) (*resource.Resource, error) {
 	return resource.New(ctx,
 		resource.WithAttributes(
@@ -114,8 +119,6 @@ func buildResource(ctx context.Context, cfg Config) (*resource.Resource, error) 
 			semconv.ServiceVersion(cfg.ServiceVersion),
 			attribute.String("deployment.environment", cfg.Environment),
 		),
-		resource.WithOS(),
-		resource.WithProcess(),
 	)
 }
 

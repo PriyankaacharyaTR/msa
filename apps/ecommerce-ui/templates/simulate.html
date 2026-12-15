@@ -1,112 +1,94 @@
 {{define "title"}}Simulate — ShopEngine{{end}}
 {{define "content"}}
-<div class="page">
-
-  <div style="background:rgba(239,71,111,0.06);border:1px solid rgba(239,71,111,0.2);border-radius:12px;padding:16px 20px;margin-bottom:28px;display:flex;align-items:center;gap:12px">
-    <span style="font-size:1.5rem">⚠️</span>
+<main class="page simulations" id="simulation-panel">
+  <header class="sim-heading">
     <div>
-      <div style="font-weight:700;color:var(--red)">Fault Injection Panel</div>
-      <div style="font-size:0.8rem;color:var(--text-sub)">These scenarios generate real telemetry. Watch the <a href="http://localhost:8085/alerts" target="_blank" style="color:var(--teal)">Observability Dashboard</a> for alerts after ~30 seconds.</div>
+      <h1>Failure simulations</h1>
+      <p>Run isolated tests against the demo services. Each fault ends with its request.</p>
     </div>
-  </div>
+    <a class="btn btn-ghost" href="http://localhost:8085/alerts" target="_blank" rel="noopener">View alerts ↗</a>
+  </header>
 
-  <!-- Result zone -->
-  <div id="sim-result" class="toast-zone"></div>
-
-  <div class="section-title">🧪 Failure Scenarios</div>
-
-  <div class="sim-grid">
-
-    <!-- Error Burst -->
-    <div class="sim-card">
-      <div class="sim-icon">💥</div>
-      <div class="danger-label">Triggers: error_rate alert</div>
-      <h3>Error Burst</h3>
-      <p>Floods the platform with error-level logs. The anomaly detector will generate an error_rate alert within 30s.</p>
-      <form data-on-submit="@post('/api/simulate', {contentType: 'form'})">
-        <input type="hidden" name="scenario" value="error_burst">
-        <div class="form-group">
-          <label class="form-label">Error Count</label>
-          <input type="number" name="count" class="form-control" value="60" min="10" max="200">
+  <div class="sim-workspace">
+    <form id="request-test" class="sim-card">
+      <h2>Test a request</h2>
+      <p>Checkouts use the sample USB-C hub and appear in Orders. Regular shopping stays unaffected.</p>
+      <fieldset>
+        <legend class="form-label">Choose a scenario</legend>
+        <label class="sim-option"><input type="radio" name="scenario" value="normal" checked>Normal checkout <small>Baseline</small></label>
+        <label class="sim-option"><input type="radio" name="scenario" value="slow_db">Slow database <small>+2.5 s</small></label>
+        <div id="slow-settings" class="sim-setting" hidden>
+          <label for="slow-target">Delay</label>
+          <select id="slow-target" class="form-control">
+            <option value="slow_db">Payment processing</option>
+            <option value="slow_order">Order creation</option>
+            <option value="slow_user">User lookup only</option>
+            <option value="slow_product">Product lookup only</option>
+          </select>
         </div>
-        <button type="submit" class="btn btn-danger" style="width:100%">🔴 Trigger Error Burst</button>
-      </form>
-    </div>
-
-    <!-- High Traffic -->
-    <div class="sim-card">
-      <div class="sim-icon">📈</div>
-      <div class="danger-label">Triggers: traffic_spike metric</div>
-      <h3>High Traffic Burst</h3>
-      <p>Emits a large burst of synthetic requests and high-latency response_time metrics to the platform.</p>
-      <form data-on-submit="@post('/api/simulate', {contentType: 'form'})">
-        <input type="hidden" name="scenario" value="high_traffic">
-        <div class="form-group">
-          <label class="form-label">Request Count</label>
-          <input type="number" name="count" class="form-control" value="50" min="10" max="200">
+        <label class="sim-option"><input type="radio" name="scenario" value="payment_failure">Payment failure <small>HTTP 402</small></label>
+        <div id="failure-settings" class="sim-setting" hidden>
+          <label for="failure-percent">Decline probability (%)</label>
+          <input type="number" class="form-control" id="failure-percent" name="percent" value="100" min="0" max="100" required disabled>
         </div>
-        <button type="submit" class="btn btn-danger" style="width:100%;background:rgba(255,140,66,0.15);color:var(--orange);border-color:rgba(255,140,66,0.3)">
-          🟠 Trigger Traffic Spike
-        </button>
-      </form>
-    </div>
+        <label class="sim-option"><input type="radio" name="scenario" value="timeout">Payment timeout <small>10 s deadline</small></label>
+        <label class="sim-option"><input type="radio" name="scenario" value="http_500">Order error <small>HTTP 500</small></label>
+        <div class="sim-actions">
+          <button class="btn btn-primary" type="submit" value="1">Run once</button>
+          <button class="btn btn-ghost" type="submit" value="5">Run 5 times</button>
+        </div>
+      </fieldset>
+    </form>
 
-    <!-- Normal Orders -->
-    <div class="sim-card">
-      <div class="sim-icon">✅</div>
-      <div class="danger-label" style="color:var(--green)">Normal traffic</div>
-      <h3>Generate Orders</h3>
-      <p>Places real orders through the full workflow to generate normal telemetry. Good baseline before testing failures.</p>
-      <div id="batch-order-result" class="toast-zone" style="margin-bottom:12px"></div>
-      <button class="btn btn-primary" style="width:100%" onclick="batchOrders()">
-        🛒 Place 5 Orders
-      </button>
-    </div>
-
-    <!-- Instructions -->
-    <div class="sim-card" style="border-color:rgba(108,71,255,0.3)">
-      <div class="sim-icon">📊</div>
-      <div class="danger-label" style="color:var(--purple-light)">How to observe</div>
-      <h3>What to watch</h3>
-      <div style="font-size:0.8rem;color:var(--text-sub);line-height:1.7">
-        <div>1. Trigger a scenario above</div>
-        <div>2. Open <a href="http://localhost:8085/logs" target="_blank" style="color:var(--teal)">Logs page ↗</a> — filter by <code>payment-service</code></div>
-        <div>3. Wait 30s — check <a href="http://localhost:8085/alerts" target="_blank" style="color:var(--teal)">Alerts page ↗</a></div>
-        <div>4. <a href="http://localhost:8085/metrics" target="_blank" style="color:var(--teal)">Metrics page ↗</a> shows response time graphs</div>
+    <section class="sim-card sim-results">
+      <div class="flex items-center justify-between">
+        <h2>Test results</h2>
+        <button class="btn btn-ghost" id="stop-batch" type="button" hidden>Stop after this request</button>
       </div>
-    </div>
-
+      <p id="sim-result" role="status">Select a scenario and run a test to see the response here.</p>
+      <ol id="run-log" aria-live="polite"></ol>
+      <div class="sim-links">
+        <a href="http://localhost:8085/logs" target="_blank" rel="noopener">Logs ↗</a>
+        <a href="http://localhost:8085/metrics" target="_blank" rel="noopener">Metrics ↗</a>
+        <a href="http://localhost:8085/traces" target="_blank" rel="noopener">Traces ↗</a>
+        <a href="http://localhost:8085/alerts" target="_blank" rel="noopener">Alerts ↗</a>
+        <a href="http://localhost:8085/services" target="_blank" rel="noopener">Service health ↗</a>
+        <a href="http://localhost:3000/d/obs-platform-overview/observability-platform" target="_blank" rel="noopener">Grafana dashboard ↗</a>
+        <a href="http://localhost:9090/graph" target="_blank" rel="noopener">Prometheus queries ↗</a>
+        <a href="http://localhost:9090/targets" target="_blank" rel="noopener">Prometheus targets ↗</a>
+        <a href="http://localhost:9090/alerts" target="_blank" rel="noopener">Prometheus alerts ↗</a>
+        <a href="http://localhost:15672/#/queues" target="_blank" rel="noopener">RabbitMQ queues ↗</a>
+        <a href="http://localhost:8888/metrics" target="_blank" rel="noopener">OTel app metrics ↗</a>
+        <a href="http://localhost:8686/health" target="_blank" rel="noopener">Vector health ↗</a>
+        <a href="http://localhost:9003/orders" target="_blank" rel="noopener">Order service ↗</a>
+        <a href="http://localhost:9004/payments" target="_blank" rel="noopener">Payment service ↗</a>
+      </div>
+    </section>
   </div>
 
-</div>
-
-<script>
-async function batchOrders() {
-  const btn = event.target;
-  btn.disabled = true;
-  btn.textContent = '⏳ Placing orders…';
-  const resultZone = document.getElementById('batch-order-result');
-
-  const products = ['p-3', 'p-1', 'p-2'];
-  const users = ['u-1', 'u-2', 'u-3'];
-  let success = 0;
-
-  for (let i = 0; i < 5; i++) {
-    try {
-      const fd = new FormData();
-      fd.append('user_id', users[i % users.length]);
-      fd.append('product_id', products[i % products.length]);
-      fd.append('quantity', '1');
-      fd.append('amount', (39.99 + i * 10).toFixed(2));
-      const resp = await fetch('/api/order', { method: 'POST', body: fd });
-      if (resp.ok) success++;
-    } catch(_) {}
-    await new Promise(r => setTimeout(r, 300));
-  }
-
-  resultZone.innerHTML = `<div class="toast toast-success">✅ Placed ${success}/5 orders successfully!</div>`;
-  btn.disabled = false;
-  btn.textContent = '🛒 Place 5 Orders';
-}
-</script>
+  <h2 class="section-title">Synthetic telemetry</h2>
+  <div class="sim-workspace">
+    <form class="sim-card burst-test">
+      <h3>Error burst</h3>
+      <p>Generate payment error logs without placing orders.</p>
+      <input type="hidden" name="scenario" value="error_burst">
+      <fieldset class="sim-actions">
+        <label for="error-count">Errors</label>
+        <input type="number" id="error-count" name="count" class="form-control" min="1" max="200" value="60" required>
+        <button type="submit" class="btn btn-danger">Trigger error burst</button>
+      </fieldset>
+    </form>
+    <form class="sim-card burst-test">
+      <h3>High traffic</h3>
+      <p>Generate synthetic payment requests and latency samples.</p>
+      <input type="hidden" name="scenario" value="high_traffic">
+      <fieldset class="sim-actions">
+        <label for="traffic-count">Requests</label>
+        <input type="number" id="traffic-count" name="count" class="form-control" min="1" max="200" value="50" required>
+        <button type="submit" class="btn btn-primary">Trigger high traffic</button>
+      </fieldset>
+    </form>
+  </div>
+  <p class="sim-note">Bursts run once. ObsEngine checks for anomalies every 30 seconds by default. Alerts depend on recent data and thresholds.</p>
+</main>
 {{end}}

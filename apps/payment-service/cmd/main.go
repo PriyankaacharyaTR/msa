@@ -22,8 +22,7 @@ import (
 
 func main() {
 	cfg := config.Load()
-	log.Printf("[payment-service] starting on port %s (failure_rate=%.0f%%)",
-		cfg.HTTPPort, cfg.SimulatePaymentFailureRate*100)
+	log.Printf("[payment-service] starting on port %s", cfg.HTTPPort)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -41,13 +40,7 @@ func main() {
 
 	reporter := sharedobserv.NewReporter("payment-service", cfg.TelemetryURL)
 
-	simCfg := simulation.Config{
-		PaymentFailureRate: cfg.SimulatePaymentFailureRate,
-		SlowDB:             cfg.SimulateSlowDB,
-		Timeout:            cfg.SimulateTimeout,
-		HighTraffic:        cfg.SimulateHighTraffic,
-	}
-	sim := simulation.New(simCfg, reporter, "payment-service")
+	sim := simulation.New(reporter, "payment-service")
 
 	s := store.New()
 	h := handler.New(s, reporter, sim)
@@ -93,12 +86,6 @@ func main() {
 
 	reporter.SendLog(context.Background(), "info", "payment-service started",
 		"", "", map[string]string{"port": cfg.HTTPPort})
-
-	// If high-traffic simulation is enabled, emit an initial burst on startup.
-	if cfg.SimulateHighTraffic {
-		log.Println("[payment-service] emitting startup high-traffic burst")
-		go sim.EmitHighTrafficBurst(context.Background(), 30)
-	}
 
 	<-quit
 	log.Println("[payment-service] shutting down...")

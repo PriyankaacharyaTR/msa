@@ -17,12 +17,23 @@ const (
 	StatusCancelled OrderStatus = "cancelled"
 )
 
+// Delivery is kept with the order but excluded from public order listings.
+type Delivery struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	City    string `json:"city"`
+	Postal  string `json:"postal"`
+	Country string `json:"country"`
+}
+
 // Order represents a customer order.
 type Order struct {
 	ID         string      `json:"id"`
 	UserID     string      `json:"user_id"`
 	ProductID  string      `json:"product_id"`
 	Quantity   int         `json:"quantity"`
+	Size       string      `json:"size,omitempty"`
+	Delivery   *Delivery   `json:"-"`
 	TotalPrice float64     `json:"total_price"`
 	Status     OrderStatus `json:"status"`
 	TraceID    string      `json:"trace_id,omitempty"`
@@ -43,7 +54,7 @@ func New() *Store {
 }
 
 // CreateOrder creates a new pending order.
-func (s *Store) CreateOrder(userID, productID string, qty int, price float64, traceID string, slowDB bool) (*Order, error) {
+func (s *Store) CreateOrder(userID, productID string, qty int, price float64, traceID string, slowDB bool, size string, delivery *Delivery) (*Order, error) {
 	if slowDB {
 		time.Sleep(2500 * time.Millisecond)
 	}
@@ -56,6 +67,8 @@ func (s *Store) CreateOrder(userID, productID string, qty int, price float64, tr
 		ProductID:  productID,
 		Quantity:   qty,
 		TotalPrice: price,
+		Size:       size,
+		Delivery:   delivery,
 		Status:     StatusPending,
 		TraceID:    traceID,
 		CreatedAt:  time.Now(),
@@ -86,7 +99,8 @@ func (s *Store) GetOrder(id string) (*Order, error) {
 	if !ok {
 		return nil, fmt.Errorf("order %q not found", id)
 	}
-	return o, nil
+	snapshot := *o
+	return &snapshot, nil
 }
 
 // ListOrders returns all orders, optionally filtered by userID.
@@ -96,7 +110,8 @@ func (s *Store) ListOrders(userID string) []*Order {
 	out := []*Order{}
 	for _, o := range s.orders {
 		if userID == "" || o.UserID == userID {
-			out = append(out, o)
+			snapshot := *o
+			out = append(out, &snapshot)
 		}
 	}
 	return out

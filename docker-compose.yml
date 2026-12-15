@@ -1,5 +1,3 @@
-version: "3.9"
-
 # ============================================================
 #  Distributed Observability Platform — Full Stack
 #  Phase 1–4
@@ -36,6 +34,9 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: obs-rabbitmq
+    # RabbitMQ keys its on-disk data by node name. Keep it stable across recreations.
+    hostname: "${RABBITMQ_HOSTNAME:-rabbitmq}"
+    stop_grace_period: 60s
     <<: *restart
     ports:
       - "5672:5672"
@@ -46,8 +47,12 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      <<: *hc-defaults
+      # Check the AMQP listener without spinning up another Erlang VM on each poll.
+      test: ["CMD", "nc", "-z", "-w", "3", "127.0.0.1", "5672"]
+      interval: 10s
+      timeout: 8s
+      start_period: 120s
+      retries: 6
     networks:
       - obs-net
     logging: *default-logging
@@ -63,9 +68,12 @@ services:
       - "4317:4317"
       - "4318:4318"
       - "8888:8888"
+      - "127.0.0.1:8889:8889"
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
+      tempo:
+        condition: service_started
     networks:
       - obs-net
     logging: *default-logging
@@ -87,6 +95,8 @@ services:
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
+      loki:
+        condition: service_started
     networks:
       - obs-net
     logging: *default-logging
@@ -149,12 +159,43 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/platform-overview.json
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+      - loki
+      - tempo
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  loki:
+    image: grafana/loki:3.5.8
+    container_name: obs-loki
+    <<: *restart
+    command: ["-config.file=/etc/loki/local.yaml"]
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./monitoring/loki/loki.yaml:/etc/loki/local.yaml:ro
+      - loki_data:/loki
+    networks:
+      - obs-net
+    logging: *default-logging
+
+  tempo:
+    image: grafana/tempo:2.9.0
+    container_name: obs-tempo
+    <<: *restart
+    command: ["-config.file=/etc/tempo/local.yaml"]
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./monitoring/tempo/tempo.yaml:/etc/tempo/local.yaml:ro
+      - tempo_data:/var/tempo
     networks:
       - obs-net
     logging: *default-logging
@@ -304,6 +345,7 @@ services:
       - "8084:8084"
     environment:
       HTTP_PORT: "8084"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
       LOGS_SERVICE_URL: "http://log-processing:8081"
       METRICS_SERVICE_URL: "http://metrics-aggregation:8082"
       ANOMALY_SERVICE_URL: "http://anomaly-detection:8083"
@@ -361,9 +403,9 @@ services:
     container_name: obs-ecommerce-ui
     <<: *restart
     ports:
-      - "9090:9090"
+      - "9005:9005"
     environment:
-      HTTP_PORT: "9090"
+      HTTP_PORT: "9005"
       USER_SERVICE_URL:    "http://user-service:9001"
       PRODUCT_SERVICE_URL: "http://product-service:9002"
       ORDER_SERVICE_URL:   "http://order-service:9003"
@@ -380,7 +422,7 @@ services:
       payment-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:9090/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:9005/health"]
       <<: *hc-defaults
     networks:
       - obs-net
@@ -401,7 +443,6 @@ services:
       TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
@@ -427,7 +468,6 @@ services:
       TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
@@ -454,8 +494,6 @@ services:
       TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
-      SIMULATE_HTTP_500: ${SIMULATE_HTTP_500:-false}
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
@@ -484,10 +522,6 @@ services:
       TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4318}
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      SIMULATE_PAYMENT_FAILURE_RATE: ${SIMULATE_PAYMENT_FAILURE_RATE:-0}
-      SIMULATE_SLOW_DB: ${SIMULATE_SLOW_DB:-false}
-      SIMULATE_TIMEOUT: ${SIMULATE_TIMEOUT:-false}
-      SIMULATE_HIGH_TRAFFIC: ${SIMULATE_HIGH_TRAFFIC:-false}
     depends_on:
       telemetry-ingestion:
         condition: service_healthy
@@ -515,6 +549,10 @@ volumes:
   prometheus_data:
     driver: local
   grafana_data:
+    driver: local
+  loki_data:
+    driver: local
+  tempo_data:
     driver: local
 
 # ════════════════════════════════════════════════════════════

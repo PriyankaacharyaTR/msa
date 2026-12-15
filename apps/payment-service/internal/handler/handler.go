@@ -3,7 +3,9 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -87,22 +89,30 @@ func (h *Handler) ProcessPayment(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 
-	// Failure simulation: service timeout
-	if h.simulator.InjectTimeout(ctx) {
+	// Each test request carries its own fault. Concurrent checkouts stay independent.
+	decline := false
+	switch r.Header.Get("X-Shop-Simulation") {
+	case simulation.ScenarioTimeout:
+		h.simulator.InjectTimeout(ctx)
 		span.SetStatus(codes.Error, "timeout")
 		writeError(w, http.StatusServiceUnavailable, "payment service timeout")
 		return
+	case simulation.ScenarioSlowDB:
+		h.simulator.InjectSlowDB(ctx, "ProcessPayment")
+	case simulation.ScenarioPaymentFailure:
+		percent, err := strconv.Atoi(r.Header.Get("X-Failure-Percent"))
+		if err != nil || percent < 0 || percent > 100 {
+			writeError(w, http.StatusBadRequest, "failure percentage must be between 0 and 100")
+			return
+		}
+		decline = rand.Intn(100) < percent
 	}
 
-	// Failure simulation: slow DB
-	h.simulator.InjectSlowDB(ctx, "ProcessPayment")
-
-	// Failure simulation: random payment failure
-	if h.simulator.ShouldFailPayment() {
+	if decline {
 		failReason := "payment gateway declined: insufficient funds"
 		p := h.store.RecordPayment(req.OrderID, req.UserID, req.Amount, store.StatusFailed, failReason)
 
-		span.RecordError(fmt.Errorf(failReason))
+		span.RecordError(errors.New(failReason))
 		span.SetStatus(codes.Error, failReason)
 		span.SetAttributes(attribute.String("payment.id", p.ID))
 
@@ -176,19 +186,28 @@ func (h *Handler) ListPayments(w http.ResponseWriter, r *http.Request) {
 // TriggerSimulation handles POST /simulate
 // Accepts a JSON body with scenario parameters and injects failures on demand.
 func (h *Handler) TriggerSimulation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
 	ctx, span := h.tracer.Start(r.Context(), "payment-service.TriggerSimulation")
 	defer span.End()
 
 	var req struct {
-		Scenario    string `json:"scenario"`
-		Count       int    `json:"count,omitempty"`
+		Scenario string `json:"scenario"`
+		Count    int    `json:"count,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
 
-	if req.Count <= 0 {
+	if req.Count < 0 || req.Count > 200 {
+		writeError(w, http.StatusBadRequest, "burst count must be 1 to 200")
+		return
+	}
+	if req.Count == 0 {
 		req.Count = 20
 	}
 
@@ -218,10 +237,7 @@ func (h *Handler) GetSimulationStatus(w http.ResponseWriter, r *http.Request) {
 		"scenarios": map[string]string{
 			"POST /simulate {\"scenario\":\"high_traffic\",\"count\":50}": "emit synthetic high-traffic burst",
 			"POST /simulate {\"scenario\":\"error_burst\",\"count\":30}":  "emit synthetic error burst",
-			"SIMULATE_PAYMENT_FAILURE_RATE env":                           strconv.FormatFloat(0, 'f', 2, 64) + " (0.0–1.0)",
-			"SIMULATE_SLOW_DB env":                                        "adds 2500ms DB latency",
-			"SIMULATE_TIMEOUT env":                                        "delays response 15s to trigger client timeout",
 		},
-		"hint": "Set SIMULATE_PAYMENT_FAILURE_RATE=0.5 to fail 50%% of payments",
+		"hint": "Run checkout faults and bursts from ShopEngine /simulate. Faults expire with each request.",
 	})
 }

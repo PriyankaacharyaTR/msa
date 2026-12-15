@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -44,6 +45,7 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 func TraceMiddleware(serviceName string, next http.Handler) http.Handler {
 	tracer := otel.Tracer(serviceName)
 	propagator := otel.GetTextMapPropagator()
+	latency, _ := otel.Meter(serviceName).Float64Histogram("app.http.request.duration", metric.WithUnit("s"))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Extract upstream trace context (if any).
@@ -67,6 +69,10 @@ func TraceMiddleware(serviceName string, next http.Handler) http.Handler {
 		next.ServeHTTP(rw, r.WithContext(ctx))
 
 		duration := time.Since(start)
+		latency.Record(ctx, duration.Seconds(), metric.WithAttributes(
+			attribute.String("http.method", r.Method),
+			attribute.Int("http.status_code", rw.statusCode),
+		))
 		span.SetAttributes(
 			attribute.Int("http.status_code", rw.statusCode),
 			attribute.Int64("http.response_content_length", int64(rw.written)),

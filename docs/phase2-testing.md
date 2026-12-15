@@ -144,84 +144,18 @@ curl -X POST http://localhost:8080/api/v1/telemetry/traces \
 
 ## 5. Failure Simulation Scenarios
 
-### Scenario A — Payment Failures (triggers error_rate anomaly)
+Open [ShopEngine Simulate](http://localhost:9005/simulate). Tests apply only to the requests started on this page. Use **Run once** or **Run 5 times** and compare the results with a normal checkout.
 
-```bash
-# Start simulation stack
-docker compose -f docker-compose.yml -f docker-compose.simulate.yml up -d payment-service
+| Control | Expected result |
+|---|---|
+| Payment failure at 100% | Declined payment and HTTP 402 |
+| Slow database | About 2.5 extra seconds for the selected payment, order or standalone lookup |
+| Payment timeout | Order service returns HTTP 504 after about 10 seconds |
+| Order error | HTTP 500 before product and payment calls |
+| Trigger high traffic | Synthetic payment request and latency samples |
+| Trigger error burst | Synthetic payment error logs and error counters |
 
-# Generate traffic to trigger failures
-for i in {1..20}; do
-  curl -s -X POST http://localhost:9003/orders \
-    -H "Content-Type: application/json" \
-    -d "{\"user_id\":\"u-1\",\"product_id\":\"p-1\",\"quantity\":1,\"amount\":79.99}" > /dev/null
-  sleep 0.5
-done
-
-# Check anomalies (wait ~30s for detection cycle)
-sleep 35
-curl "http://localhost:8083/api/v1/anomalies?type=error_rate"
-curl "http://localhost:8083/api/v1/alerts?status=open"
-```
-
-### Scenario B — Slow Database (triggers high_response_time anomaly)
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.simulate.yml up -d order-service
-
-# Make a few requests that will be slow
-curl http://localhost:9003/orders
-curl "http://localhost:9001/users/u-1"
-
-# Check response_time metrics
-curl "http://localhost:8082/api/v1/metrics/aggregations?metric=db.query.duration"
-
-# Wait for anomaly detection
-sleep 35
-curl "http://localhost:8083/api/v1/anomalies?type=high_response_time"
-```
-
-### Scenario C — High Traffic Burst
-
-```bash
-# Trigger via payment service simulation endpoint
-curl -X POST http://localhost:9004/simulate \
-  -H "Content-Type: application/json" \
-  -d '{"scenario": "high_traffic", "count": 100}'
-
-# Check logs volume
-sleep 5
-curl "http://localhost:8081/api/v1/logs?service=payment-service&limit=50"
-```
-
-### Scenario D — HTTP 500 Errors
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.simulate.yml up -d order-service
-
-# Every order request will return 500
-curl -X POST http://localhost:9003/orders \
-  -H "Content-Type: application/json" \
-  -d '{"user_id":"u-1","product_id":"p-1","quantity":1,"amount":79.99}'
-# Expected: {"error":"Internal Server Error","message":"simulated internal server error"}
-
-# Verify error logs
-curl "http://localhost:8081/api/v1/logs?service=order-service&level=error&limit=10"
-```
-
-### Scenario E — Error Burst
-
-```bash
-curl -X POST http://localhost:9004/simulate \
-  -H "Content-Type: application/json" \
-  -d '{"scenario": "error_burst", "count": 50}'
-
-# Wait for error_rate anomaly
-sleep 35
-curl "http://localhost:8083/api/v1/anomalies?severity=high"
-```
-
----
+Use the returned trace link when available and inspect ObsEngine after the next detector evaluation. A burst is accepted for background processing. Alert creation depends on the measured values and recent history.
 
 ## 6. Query API Validation
 
@@ -282,11 +216,7 @@ curl -X POST http://localhost:8687 \
 ## 9. Alert Lifecycle Test
 
 ```bash
-# 1. Generate an anomaly
-curl -X POST http://localhost:9004/simulate \
-  -H "Content-Type: application/json" \
-  -d '{"scenario": "error_burst", "count": 60}'
-
+# 1. In ShopEngine Simulate, trigger a burst of 60 errors.
 sleep 35
 
 # 2. List open alerts

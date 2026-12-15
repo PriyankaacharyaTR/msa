@@ -3,11 +3,14 @@ package handler
 
 import (
 	"encoding/json"
-	"fmt"
+	"html/template"
+	"math"
 	"net/http"
+	"net/mail"
+	"regexp"
+	"sort"
 	"strconv"
-	"text/template"
-	"time"
+	"strings"
 
 	"observability/ecommerce-ui/internal/proxy"
 )
@@ -36,6 +39,7 @@ func (h *Handler) render(w http.ResponseWriter, name string, data map[string]int
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
@@ -51,48 +55,17 @@ func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/shop", http.StatusFound)
 }
 
-// Shop — product catalogue
 func (h *Handler) Shop(w http.ResponseWriter, r *http.Request) {
-	products, _ := h.client.ListProducts()
-	users, _ := h.client.ListUsers()
-	h.render(w, "shop.html", map[string]interface{}{
-		"Page":     "shop",
-		"Products": products,
-		"Users":    users,
-		"Now":      time.Now(),
-	})
+	h.render(w, "shop.html", map[string]any{"Page": "shop"})
 }
-
-// Orders — order history
 func (h *Handler) Orders(w http.ResponseWriter, r *http.Request) {
-	userID := r.URL.Query().Get("user_id")
-	orders, _ := h.client.ListOrders(userID)
-	users, _ := h.client.ListUsers()
-	h.render(w, "orders.html", map[string]interface{}{
-		"Page":          "orders",
-		"Orders":        orders,
-		"Users":         users,
-		"SelectedUser":  userID,
-		"Now":           time.Now(),
-	})
+	h.render(w, "orders.html", map[string]any{"Page": "orders"})
 }
-
-// Users — user management
 func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
-	users, _ := h.client.ListUsers()
-	h.render(w, "users.html", map[string]interface{}{
-		"Page":  "users",
-		"Users": users,
-		"Now":   time.Now(),
-	})
+	h.render(w, "users.html", map[string]any{"Page": "users"})
 }
-
-// Simulate — fault injection panel
 func (h *Handler) Simulate(w http.ResponseWriter, r *http.Request) {
-	h.render(w, "simulate.html", map[string]interface{}{
-		"Page": "simulate",
-		"Now":  time.Now(),
-	})
+	h.render(w, "simulate.html", map[string]any{"Page": "simulate"})
 }
 
 // Health
@@ -102,118 +75,132 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ---- API actions (called by Datastar) ---------------------------------------
-
-// APIPlaceOrder handles POST /api/order — places an order and returns the result HTML fragment.
-func (h *Handler) APIPlaceOrder(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
-	userID := r.FormValue("user_id")
-	productID := r.FormValue("product_id")
-	qtyStr := r.FormValue("quantity")
-	amountStr := r.FormValue("amount")
-
-	qty, _ := strconv.Atoi(qtyStr)
-	if qty <= 0 {
-		qty = 1
-	}
-	amount, _ := strconv.ParseFloat(amountStr, 64)
-
-	result, err := h.client.CreateOrder(userID, productID, qty, amount)
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err != nil || result == nil {
-		fmt.Fprintf(w, `<div class="toast toast-error">❌ Failed to place order: %s</div>`, err)
-		return
-	}
-	if result.Order.Status == "confirmed" {
-		fmt.Fprintf(w, `
-<div class="toast toast-success">
-  ✅ Order <strong>%s</strong> confirmed!<br>
-  Payment <strong>%s</strong> — $%.2f<br>
-  <span class="trace-pill">Trace: %s</span>
-</div>`, result.Order.ID, result.Payment.ID, result.Payment.Amount, result.TraceID)
-	} else {
-		fmt.Fprintf(w, `
-<div class="toast toast-error">
-  ❌ Order <strong>%s</strong> failed — %s
-</div>`, result.Order.ID, result.Error)
-	}
+func problem(w http.ResponseWriter, code int, message string) {
+	writeJSON(w, code, map[string]string{"message": message})
 }
 
-// APICreateUser handles POST /api/users
-func (h *Handler) APICreateUser(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
-	name := r.FormValue("name")
-	email := r.FormValue("email")
-
-	user, err := h.client.CreateUser(name, email)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err != nil || user == nil {
-		fmt.Fprintf(w, `<div class="toast toast-error">❌ Failed: %s</div>`, err)
-		return
-	}
-	fmt.Fprintf(w, `
-<div class="toast toast-success">✅ User <strong>%s</strong> created (ID: %s)</div>
-<tr class="user-row-new" id="user-%s">
-  <td><span class="user-id">%s</span></td>
-  <td>%s</td>
-  <td>%s</td>
-</tr>`, user.Name, user.ID, user.ID, user.ID, user.Name, user.Email)
-}
-
-// APISimulate handles POST /api/simulate
-func (h *Handler) APISimulate(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
-	scenario := r.FormValue("scenario")
-	countStr := r.FormValue("count")
-	count, _ := strconv.Atoi(countStr)
-	if count <= 0 {
-		count = 30
-	}
-
-	result, err := h.client.TriggerSimulation(scenario, count)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err != nil {
-		fmt.Fprintf(w, `<div class="toast toast-error">❌ Simulation failed: %s</div>`, err)
-		return
-	}
-	fmt.Fprintf(w, `
-<div class="toast toast-warning">
-  🧪 <strong>%s</strong> triggered — %s<br>
-  <small>Check the <a href="http://localhost:8085/alerts" target="_blank">Observability Dashboard</a> for alerts in ~30s</small>
-</div>`, result.Scenario, result.Message)
-}
-
-// APIProducts returns product list as HTML fragment
 func (h *Handler) APIProducts(w http.ResponseWriter, r *http.Request) {
-	products, _ := h.client.ListProducts()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	for _, p := range products {
-		stockClass := "in-stock"
-		stockLabel := fmt.Sprintf("%d in stock", p.Stock)
-		if p.Stock == 0 {
-			stockClass = "out-of-stock"
-			stockLabel = "Out of stock"
-		}
-		fmt.Fprintf(w, `
-<div class="product-card" id="product-%s">
-  <div class="product-badge %s">%s</div>
-  <div class="product-emoji">📦</div>
-  <h3 class="product-name">%s</h3>
-  <div class="product-price">$%.2f</div>
-  <div class="product-stock %s">%s</div>
-  <button class="btn btn-primary btn-buy" data-product-id="%s"
-    data-price="%.2f" data-name="%s"
-    onclick="openOrderModal('%s','%.2f','%s')" %s>
-    🛒 Buy Now
-  </button>
-</div>`, p.ID, stockClass, stockLabel, p.Name, p.Price, stockClass, stockLabel,
-			p.ID, p.Price, p.Name, p.ID, p.Price, p.Name,
-			func() string {
-				if p.Stock == 0 {
-					return "disabled"
-				}
-				return ""
-			}())
+	items, err := h.client.ListProducts()
+	if err != nil {
+		problem(w, 502, "The catalog is temporarily unavailable.")
+		return
 	}
+	writeJSON(w, 200, items)
+}
+
+func (h *Handler) APIOrders(w http.ResponseWriter, r *http.Request) {
+	items, err := h.client.ListOrders(r.URL.Query().Get("user_id"))
+	if err != nil {
+		problem(w, 502, "Could not load orders.")
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
+	writeJSON(w, 200, items)
+}
+
+func (h *Handler) APICreateUser(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		users, err := h.client.ListUsers()
+		if err != nil {
+			problem(w, 502, "Could not load accounts.")
+			return
+		}
+		sort.Slice(users, func(i, j int) bool { return users[i].Name < users[j].Name })
+		writeJSON(w, 200, users)
+		return
+	}
+	if r.Method != http.MethodPost {
+		problem(w, 405, "POST required.")
+		return
+	}
+	name, email := strings.TrimSpace(r.PostFormValue("name")), strings.TrimSpace(r.PostFormValue("email"))
+	addr, err := mail.ParseAddress(email)
+	if name == "" || len(name) > 100 || len(email) > 254 || err != nil || addr.Address != email {
+		problem(w, 422, "Enter your name and a valid email address.")
+		return
+	}
+	user, err := h.client.CreateUser(name, email)
+	if err != nil {
+		problem(w, 502, "Could not create your account.")
+		return
+	}
+	writeJSON(w, 201, user)
+}
+
+var userID = regexp.MustCompile("^u-[0-9]+$")
+
+func (h *Handler) APIPlaceOrder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		problem(w, 405, "POST required.")
+		return
+	}
+	field := func(key string) string { return strings.TrimSpace(r.PostFormValue(key)) }
+	uid, pid := field("user_id"), field("product_id")
+	qty, err := strconv.Atoi(field("quantity"))
+	if !userID.MatchString(uid) || pid == "" || err != nil || qty < 1 || qty > 100 {
+		problem(w, 422, "Check your account, product and quantity.")
+		return
+	}
+	if _, err := h.client.GetUser(uid); err != nil {
+		problem(w, 422, "Select an available account.")
+		return
+	}
+	var delivery *proxy.Delivery
+	if field("checkout") == "1" {
+		delivery = &proxy.Delivery{Name: field("name"), Address: field("address"), City: field("city"), Postal: field("postal"), Country: field("country")}
+		for _, value := range []string{delivery.Name, delivery.Address, delivery.City, delivery.Postal, delivery.Country} {
+			if value == "" || len(value) > 180 {
+				problem(w, 422, "Complete all delivery details.")
+				return
+			}
+		}
+	}
+	amount, err := strconv.ParseFloat(field("amount"), 64)
+	if err != nil || amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		problem(w, 422, "Check the order amount.")
+		return
+	}
+	result, err := h.client.CreateOrder(uid, pid, qty, amount, field("size"), delivery)
+	if err != nil {
+		problem(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 201, result)
+}
+
+// APISimulate runs a single test. Only the browser schedules repeated requests.
+func (h *Handler) APISimulate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"message": "POST required"})
+		return
+	}
+	scenario := r.PostFormValue("scenario")
+	var count, percent int
+	var err error
+	switch scenario {
+	case "error_burst", "high_traffic":
+		count, err = strconv.Atoi(r.PostFormValue("count"))
+		if err != nil || count < 1 || count > 200 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Enter a burst size from 1 to 200."})
+			return
+		}
+	case "payment_failure":
+		percent, err = strconv.Atoi(r.PostFormValue("percent"))
+		if err != nil || percent < 0 || percent > 100 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Enter a failure rate from 0 to 100."})
+			return
+		}
+	case "normal", "slow_db", "slow_order", "slow_user", "slow_product", "timeout", "http_500":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Select a valid simulation."})
+		return
+	}
+
+	result, err := h.client.TriggerSimulation(r.Context(), scenario, count, percent)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"message": "Could not complete the request. Check the selected service."})
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }

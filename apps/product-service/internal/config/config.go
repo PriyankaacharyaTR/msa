@@ -3,12 +3,11 @@ package config
 import "os"
 
 type Config struct {
-	HTTPPort          string
-	OrderServiceURL   string
-	TelemetryURL      string
-	OTLPEndpoint      string
-	Environment       string
-	SimulateSlowDB    bool
+	HTTPPort        string
+	OrderServiceURL string
+	TelemetryURL    string
+	OTLPEndpoint    string
+	Environment     string
 }
 
 func Load() *Config {
@@ -18,7 +17,6 @@ func Load() *Config {
 		TelemetryURL:    getEnv("TELEMETRY_INGESTION_URL", "http://localhost:8080"),
 		OTLPEndpoint:    getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "otel-collector:4318"),
 		Environment:     getEnv("ENVIRONMENT", "development"),
-		SimulateSlowDB:  getEnv("SIMULATE_SLOW_DB", "") == "true",
 	}
 }
 

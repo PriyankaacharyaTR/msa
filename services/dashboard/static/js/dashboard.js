@@ -71,9 +71,9 @@ function updateOverviewCards(data) {
 // Chart Utilities (Chart.js — loaded via CDN in layout)
 // ============================================================
 const CHART_DEFAULTS = {
-  borderColor: '#4f8ef7',
-  backgroundColor: 'rgba(79,142,247,0.1)',
-  pointBackgroundColor: '#4f8ef7',
+  borderColor: '#ff6427',
+  backgroundColor: 'rgba(255,100,39,0.08)',
+  pointBackgroundColor: '#ff6427',
   tension: 0.4,
   fill: true,
 };
@@ -84,21 +84,21 @@ const CHART_OPTIONS = {
   plugins: {
     legend: { display: false },
     tooltip: {
-      backgroundColor: '#1c2333',
-      borderColor: '#2a3448',
+      backgroundColor: '#ffffff',
+      borderColor: '#e2e6ed',
       borderWidth: 1,
-      titleColor: '#e2e8f0',
-      bodyColor: '#8b98b8',
+      titleColor: '#151e31',
+      bodyColor: '#5c6779',
     }
   },
   scales: {
     x: {
-      grid: { color: '#2a3448' },
-      ticks: { color: '#55637a', maxTicksLimit: 8 }
+      grid: { color: '#eceff4' },
+      ticks: { color: '#5c6779', maxTicksLimit: 8 }
     },
     y: {
-      grid: { color: '#2a3448' },
-      ticks: { color: '#55637a' }
+      grid: { color: '#eceff4' },
+      ticks: { color: '#5c6779' }
     }
   }
 };
@@ -111,7 +111,7 @@ const CHART_OPTIONS = {
  * @param {string} label
  * @param {string} color
  */
-function renderLineChart(canvasId, labels, values, label = '', color = '#4f8ef7') {
+function renderLineChart(canvasId, labels, values, label = '', color = '#ff6427') {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return;
   const existing = Chart.getChart(canvasId);
@@ -139,7 +139,7 @@ function renderLineChart(canvasId, labels, values, label = '', color = '#4f8ef7'
 /**
  * Render a bar chart.
  */
-function renderBarChart(canvasId, labels, values, label = '', color = '#4f8ef7') {
+function renderBarChart(canvasId, labels, values, label = '', color = '#ff6427') {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return;
   const existing = Chart.getChart(canvasId);
@@ -187,14 +187,14 @@ function renderMetricsCharts(metricsData) {
       data.map(m => formatTimeLabel(m.window_start)),
       data.map(m => m.avg),
       'Avg Response Time (ms)',
-      '#4f8ef7'
+      '#2174d6'
     );
     renderLineChart(
       'chart-response-p95',
       data.map(m => formatTimeLabel(m.window_start)),
       data.map(m => m.p95),
       'P95 Response Time (ms)',
-      '#a855f7'
+      '#7a48c8'
     );
   }
 
@@ -207,7 +207,7 @@ function renderMetricsCharts(metricsData) {
       data.map(m => formatTimeLabel(m.window_start)),
       data.map(m => m.avg),
       'Error Rate (%)',
-      '#ef4444'
+      '#ad1e30'
     );
   }
 
@@ -220,7 +220,7 @@ function renderMetricsCharts(metricsData) {
       data.map(m => formatTimeLabel(m.window_start)),
       data.map(m => m.avg),
       'CPU Utilization (%)',
-      '#f97316'
+      '#ff6427'
     );
   }
 
@@ -233,7 +233,7 @@ function renderMetricsCharts(metricsData) {
       data.map(m => formatTimeLabel(m.window_start)),
       data.map(m => m.avg),
       'Memory Utilization (%)',
-      '#eab308'
+      '#a97b06'
     );
   }
 }

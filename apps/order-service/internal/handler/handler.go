@@ -6,8 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
+	"math"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,27 +28,23 @@ import (
 
 // Handler holds service dependencies.
 type Handler struct {
-	store          *store.Store
-	reporter       *sharedobserv.Reporter
-	tracer         trace.Tracer
-	httpClient     *http.Client
-	paymentURL     string
-	productURL     string
-	slowDB         bool
-	simulateHTTP500 bool
+	store      *store.Store
+	reporter   *sharedobserv.Reporter
+	tracer     trace.Tracer
+	httpClient *http.Client
+	paymentURL string
+	productURL string
 }
 
 // New creates a Handler.
-func New(s *store.Store, rep *sharedobserv.Reporter, paymentURL, productURL string, slowDB, http500 bool) *Handler {
+func New(s *store.Store, rep *sharedobserv.Reporter, paymentURL, productURL string) *Handler {
 	return &Handler{
-		store:          s,
-		reporter:       rep,
-		tracer:         otel.Tracer("order-service"),
-		httpClient:     sharedobserv.NewTracedClient(),
-		paymentURL:     paymentURL,
-		productURL:     productURL,
-		slowDB:         slowDB,
-		simulateHTTP500: http500,
+		store:      s,
+		reporter:   rep,
+		tracer:     otel.Tracer("order-service"),
+		httpClient: sharedobserv.NewTracedClient(),
+		paymentURL: paymentURL,
+		productURL: productURL,
 	}
 }
 
@@ -69,6 +70,8 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var productIDPattern = regexp.MustCompile("^p-[0-9]+$")
+
 // CreateOrder handles POST /orders
 // It checks product availability, creates the order, and calls the payment service.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
@@ -76,8 +79,10 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		trace.WithSpanKind(trace.SpanKindServer))
 	defer span.End()
 
-	// Failure simulation: inject HTTP 500
-	if h.simulateHTTP500 {
+	// Simulation settings belong to this checkout only, including downstream calls.
+	w.Header().Set("X-Trace-ID", traceID(span))
+	scenario := r.Header.Get("X-Shop-Simulation")
+	if scenario == "http_500" {
 		span.SetStatus(codes.Error, "simulated HTTP 500")
 		h.reporter.SendLog(ctx, "error", "simulated HTTP 500 error on CreateOrder",
 			traceID(span), spanID(span), map[string]string{"simulation": "http_500"})
@@ -88,16 +93,18 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		UserID    string  `json:"user_id"`
-		ProductID string  `json:"product_id"`
-		Quantity  int     `json:"quantity"`
-		Amount    float64 `json:"amount"`
+		UserID    string          `json:"user_id"`
+		ProductID string          `json:"product_id"`
+		Size      string          `json:"size"`
+		Delivery  *store.Delivery `json:"delivery"`
+		Quantity  int             `json:"quantity"`
+		Amount    float64         `json:"amount"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if req.UserID == "" || req.ProductID == "" {
+	if req.UserID == "" || !productIDPattern.MatchString(req.ProductID) {
 		writeError(w, http.StatusUnprocessableEntity, "user_id and product_id are required")
 		return
 	}
@@ -112,8 +119,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	)
 
 	// --- Step 1: Check product availability ---
-	avail, err := h.checkProductAvailability(ctx, req.ProductID, req.Quantity)
-	if err != nil || !avail {
+	product, err := h.checkProductAvailability(ctx, req.ProductID, req.Quantity)
+	if err != nil || !product.Available {
 		msg := fmt.Sprintf("product %s not available for qty=%d", req.ProductID, req.Quantity)
 		if err != nil {
 			msg = err.Error()
@@ -125,9 +132,43 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Price every order from the product service. Storefront orders also reserve
+	// inventory. Telemetry simulations retain their non-consuming behavior.
+	amount := math.Round(product.Price*100) * float64(req.Quantity) / 100
+	if req.Delivery != nil {
+		if amount <= 0 || math.Round(req.Amount*100) != math.Round(amount*100) {
+			writeError(w, http.StatusConflict, "Price changed. Refresh your cart before checkout.")
+			return
+		}
+		if (len(product.Sizes) > 0 && !slices.Contains(product.Sizes, req.Size)) || (len(product.Sizes) == 0 && req.Size != "") {
+			writeError(w, http.StatusUnprocessableEntity, "Choose an available size.")
+			return
+		}
+	}
+	req.Amount = amount
+	span.SetAttributes(attribute.Float64("order.amount", amount))
+	paid := false
+	if req.Delivery != nil {
+		token, err := h.stockAction(ctx, req.ProductID, req.Quantity, "hold", "")
+		if err != nil || token == "" {
+			span.SetStatus(codes.Error, "reservation failed")
+			writeError(w, http.StatusConflict, "Could not reserve this item. Refresh the cart and try again.")
+			return
+		}
+		defer func() {
+			action := "release"
+			if paid {
+				action = "commit"
+			}
+			if _, err := h.stockAction(context.WithoutCancel(ctx), req.ProductID, req.Quantity, action, token); err != nil {
+				log.Printf("stock %s for %s failed: %v", action, req.ProductID, err)
+			}
+		}()
+	}
+
 	// --- Step 2: Create order record ---
 	start := time.Now()
-	order, err := h.store.CreateOrder(req.UserID, req.ProductID, req.Quantity, req.Amount, traceID(span), h.slowDB)
+	order, err := h.store.CreateOrder(req.UserID, req.ProductID, req.Quantity, req.Amount, traceID(span), scenario == "slow_order", req.Size, req.Delivery)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
@@ -144,7 +185,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		traceID(span), spanID(span), map[string]string{"order_id": order.ID})
 
 	// --- Step 3: Call payment service ---
-	payResult, err := h.callPaymentService(ctx, order.ID, req.UserID, req.Amount)
+	payResult, err := h.callPaymentService(ctx, order.ID, req.UserID, req.Amount, scenario, r.Header.Get("X-Failure-Percent"))
 	if err != nil {
 		h.store.UpdateStatus(order.ID, store.StatusFailed)
 		span.RecordError(err)
@@ -154,10 +195,15 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			traceID(span), spanID(span), map[string]string{"order_id": order.ID})
 		h.reporter.SendMetric(ctx, "order.payment_failed", 1, "count",
 			map[string]string{"service": "order-service"})
-		writeError(w, http.StatusPaymentRequired, "payment failed: "+err.Error())
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "Payment did not respond within 10 seconds")
+		} else {
+			writeError(w, http.StatusPaymentRequired, "payment failed: "+err.Error())
+		}
 		return
 	}
 
+	paid = true
 	h.store.UpdateStatus(order.ID, store.StatusConfirmed)
 	span.SetStatus(codes.Ok, "")
 	h.reporter.SendMetric(ctx, "order.created", 1, "count",
@@ -169,8 +215,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		traceID(span), spanID(span), map[string]string{"order_id": order.ID, "payment_id": payResult.PaymentID})
 
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
-		"order":   order,
-		"payment": payResult,
+		"order":    order,
+		"payment":  payResult,
 		"trace_id": traceID(span),
 	})
 }
@@ -203,10 +249,12 @@ func (h *Handler) ListOrders(w http.ResponseWriter, r *http.Request) {
 // --- internal helpers ---
 
 type availabilityResponse struct {
-	Available bool `json:"available"`
+	Price     float64  `json:"price"`
+	Sizes     []string `json:"sizes"`
+	Available bool     `json:"available"`
 }
 
-func (h *Handler) checkProductAvailability(ctx context.Context, productID string, qty int) (bool, error) {
+func (h *Handler) checkProductAvailability(ctx context.Context, productID string, qty int) (availabilityResponse, error) {
 	ctx, span := h.tracer.Start(ctx, "order-service.checkProductAvailability",
 		trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -221,17 +269,44 @@ func (h *Handler) checkProductAvailability(ctx context.Context, productID string
 
 	resp, err := h.httpClient.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("product service unavailable: %w", err)
+		return availabilityResponse{}, fmt.Errorf("product service unavailable: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("product service returned %d", resp.StatusCode)
+		return availabilityResponse{}, fmt.Errorf("product service returned %d", resp.StatusCode)
 	}
 	var result availabilityResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return false, fmt.Errorf("decode availability response: %w", err)
+		return availabilityResponse{}, fmt.Errorf("decode availability response: %w", err)
 	}
-	return result.Available, nil
+	return result, nil
+}
+
+func (h *Handler) stockAction(ctx context.Context, id string, quantity int, action, token string) (string, error) {
+	ctx, span := h.tracer.Start(ctx, "order-service.stock."+action, trace.WithSpanKind(trace.SpanKindClient))
+	defer span.End()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	body, _ := json.Marshal(map[string]any{"action": action, "quantity": quantity, "token": token})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.productURL+"/products/"+id+"/reserve", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+	resp, err := h.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("stock %s: %s", action, resp.Status)
+	}
+	var data struct {
+		Token string `json:"token"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&data)
+	return data.Token, err
 }
 
 type paymentResponse struct {
@@ -240,7 +315,7 @@ type paymentResponse struct {
 	Amount    float64 `json:"amount"`
 }
 
-func (h *Handler) callPaymentService(ctx context.Context, orderID, userID string, amount float64) (*paymentResponse, error) {
+func (h *Handler) callPaymentService(ctx context.Context, orderID, userID string, amount float64, scenario, percent string) (*paymentResponse, error) {
 	ctx, span := h.tracer.Start(ctx, "order-service.callPaymentService",
 		trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -254,6 +329,11 @@ func (h *Handler) callPaymentService(ctx context.Context, orderID, userID string
 		http.MethodPost,
 		h.paymentURL+"/payments",
 		bytes.NewReader(body))
+	switch scenario {
+	case "slow_db", "timeout", "payment_failure":
+		req.Header.Set("X-Shop-Simulation", scenario)
+		req.Header.Set("X-Failure-Percent", percent)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
@@ -264,10 +344,15 @@ func (h *Handler) callPaymentService(ctx context.Context, orderID, userID string
 	defer resp.Body.Close()
 
 	var result paymentResponse
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("invalid payment response: %w", err)
+	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, fmt.Errorf("payment declined: %s", result.Status)
+	}
+	if result.Status != "success" || result.PaymentID == "" || math.Round(result.Amount*100) != math.Round(amount*100) {
+		return nil, errors.New("payment confirmation did not match the order")
 	}
 	return &result, nil
 }

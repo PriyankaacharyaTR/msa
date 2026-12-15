@@ -12,6 +12,10 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // IngestURL returns the base URL of the telemetry ingestion service.
@@ -55,6 +59,7 @@ type Reporter struct {
 	serviceName  string
 	ingestURL    string
 	client       *http.Client
+	meter        metric.Meter
 	asyncQueue   chan func()
 	done         chan struct{}
 }
@@ -66,6 +71,7 @@ func NewReporter(serviceName, ingestURL string) *Reporter {
 		serviceName: serviceName,
 		ingestURL:   ingestURL,
 		client:      &http.Client{Timeout: 5 * time.Second},
+		meter:       otel.Meter(serviceName),
 		asyncQueue:  make(chan func(), 256),
 		done:        make(chan struct{}),
 	}
@@ -111,11 +117,29 @@ func (r *Reporter) SendLog(ctx context.Context, level, message, traceID, spanID 
 		SpanID:      spanID,
 		Metadata:    metadata,
 	}
-	r.enqueue(func() { r.post(context.Background(), "/api/v1/telemetry/logs", p) })
+	r.enqueue(func() {
+		json.NewEncoder(os.Stdout).Encode(struct {
+			logPayload
+			Origin string `json:"telemetry_origin"`
+		}{p, "reporter"})
+		r.post(context.Background(), "/api/v1/telemetry/logs", p)
+	})
 }
 
 // SendMetric fires an asynchronous metric delivery to the ingestion service.
 func (r *Reporter) SendMetric(ctx context.Context, metricName string, value float64, unit string, labels map[string]string) {
+	attributes := make([]attribute.KeyValue, 0, len(labels))
+	for key, label := range labels {
+		attributes = append(attributes, attribute.String(key, label))
+	}
+	if unit == "count" {
+		if counter, err := r.meter.Float64Counter(metricName); err == nil {
+			counter.Add(ctx, value, metric.WithAttributes(attributes...))
+		}
+	} else if histogram, err := r.meter.Float64Histogram(metricName, metric.WithUnit(unit)); err == nil {
+		histogram.Record(ctx, value, metric.WithAttributes(attributes...))
+	}
+
 	p := metricPayload{
 		ServiceName: r.serviceName,
 		MetricName:  metricName,

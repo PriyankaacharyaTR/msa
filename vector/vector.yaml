@@ -174,11 +174,17 @@ transforms:
       metrics: '.telemetry_type == "metric"'
       traces:  '.telemetry_type == "trace"'
 
+  logs_for_broker:
+    type: filter
+    inputs:
+      - route_by_type.logs
+    condition: '.telemetry_origin != "reporter" && !includes(["telemetry-ingestion", "log-processing", "metrics-aggregation", "loki"], .service_name)'
+
   # ── Shape log events to match the ingestion service API ─────────────────────
   shape_log_for_ingestion:
     type: remap
     inputs:
-      - route_by_type.logs
+      - logs_for_broker
     source: |
       # Build the exact payload structure expected by POST /api/v1/telemetry/logs
       meta = {}
@@ -243,9 +249,10 @@ sinks:
     method: "post"
     encoding:
       codec: "json"
+    framing:
+      method: newline_delimited
     batch:
-      max_bytes: 1048576    # 1MB max batch
-      timeout_secs: 2
+      max_events: 1
     request:
       concurrency: 4
       retry_attempts: 3
@@ -263,9 +270,10 @@ sinks:
     method: "post"
     encoding:
       codec: "json"
+    framing:
+      method: newline_delimited
     batch:
-      max_bytes: 1048576
-      timeout_secs: 5
+      max_events: 1
     request:
       concurrency: 2
       retry_attempts: 3
@@ -280,19 +288,22 @@ sinks:
     method: "post"
     encoding:
       codec: "json"
+    framing:
+      method: newline_delimited
     batch:
-      max_bytes: 1048576
-      timeout_secs: 5
+      max_events: 1
     request:
       concurrency: 2
       retry_attempts: 3
       retry_initial_backoff_secs: 1
 
-  # ── Debug sink: write to console in development ──────────────────────────────
-  console_debug:
-    type: console
+  loki:
+    type: loki
     inputs:
-      - shape_log_for_ingestion
+      - route_by_type.logs
+    endpoint: "http://loki:3100"
+    labels:
+      service: "{{ service_name }}"
+      level: "{{ level }}"
     encoding:
       codec: "json"
-    target: "stdout"

@@ -2,11 +2,11 @@ package main
 
 import (
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"text/template"
 	"time"
 
 	"observability/ecommerce-ui/internal/config"
@@ -29,7 +29,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(cfg.StaticDir))))
 	mux.HandleFunc("/", h.Index)
-	mux.HandleFunc("/shop", h.Shop)
+	for _, route := range []string{"/shop", "/search", "/product/", "/wishlist", "/cart", "/checkout", "/confirmation"} {
+		mux.HandleFunc(route, h.Shop)
+	}
 	mux.HandleFunc("/orders", h.Orders)
 	mux.HandleFunc("/users", h.Users)
 	mux.HandleFunc("/simulate", h.Simulate)
@@ -38,6 +40,7 @@ func main() {
 	mux.HandleFunc("/api/users", h.APICreateUser)
 	mux.HandleFunc("/api/simulate", h.APISimulate)
 	mux.HandleFunc("/api/products", h.APIProducts)
+	mux.HandleFunc("/api/orders", h.APIOrders)
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.HTTPPort,
@@ -67,32 +70,14 @@ func loadTemplates(dir string) (map[string]*template.Template, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", page, err)
 		}
-		t := template.New("layout").Funcs(funcs())
-		template.Must(t.Parse(string(layoutBytes)))
-		template.Must(t.Parse(string(pageBytes)))
+		t, err := template.New("layout").Parse(string(layoutBytes))
+		if err != nil {
+			return nil, err
+		}
+		if _, err = t.Parse(string(pageBytes)); err != nil {
+			return nil, err
+		}
 		templates[page] = t
 	}
 	return templates, nil
-}
-
-func funcs() template.FuncMap {
-	return template.FuncMap{
-		"formatTime": func(t time.Time) string {
-			if t.IsZero() {
-				return "—"
-			}
-			return t.Format("Jan 02, 15:04")
-		},
-		"statusClass": func(s string) string {
-			switch s {
-			case "confirmed":
-				return "status-confirmed"
-			case "failed", "cancelled":
-				return "status-failed"
-			default:
-				return "status-pending"
-			}
-		},
-		"add": func(a, b int) int { return a + b },
-	}
 }

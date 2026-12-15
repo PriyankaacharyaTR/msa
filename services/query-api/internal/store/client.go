@@ -11,19 +11,21 @@ import (
 
 // Client is a typed HTTP client for sibling service calls.
 type Client struct {
-	logsURL    string
-	metricsURL string
-	anomalyURL string
-	http       *http.Client
+	logsURL      string
+	metricsURL   string
+	anomalyURL   string
+	telemetryURL string
+	http         *http.Client
 }
 
 // New creates a Client.
-func New(logsURL, metricsURL, anomalyURL string) *Client {
+func New(logsURL, metricsURL, anomalyURL, telemetryURL string) *Client {
 	return &Client{
-		logsURL:    logsURL,
-		metricsURL: metricsURL,
-		anomalyURL: anomalyURL,
-		http:       &http.Client{Timeout: 10 * time.Second},
+		logsURL:      logsURL,
+		metricsURL:   metricsURL,
+		anomalyURL:   anomalyURL,
+		telemetryURL: telemetryURL,
+		http:         &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
@@ -106,7 +108,7 @@ func (c *Client) GetServiceHealthSummary() []ServiceHealth {
 		name string
 		url  string
 	}{
-		{"telemetry-ingestion", "http://localhost:8080"},
+		{"telemetry-ingestion", c.telemetryURL},
 		{"log-processing", c.logsURL},
 		{"metrics-aggregation", c.metricsURL},
 		{"anomaly-detection", c.anomalyURL},

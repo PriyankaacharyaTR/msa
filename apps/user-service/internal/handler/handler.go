@@ -14,8 +14,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"observability/user-service/internal/store"
 	sharedobserv "observability/shared/otel"
+	"observability/user-service/internal/store"
 )
 
 // Handler holds service dependencies.
@@ -23,16 +23,14 @@ type Handler struct {
 	store    *store.Store
 	reporter *sharedobserv.Reporter
 	tracer   trace.Tracer
-	slowDB   bool
 }
 
 // New creates a Handler.
-func New(s *store.Store, rep *sharedobserv.Reporter, slowDB bool) *Handler {
+func New(s *store.Store, rep *sharedobserv.Reporter) *Handler {
 	return &Handler{
 		store:    s,
 		reporter: rep,
 		tracer:   otel.Tracer("user-service"),
-		slowDB:   slowDB,
 	}
 }
 
@@ -74,7 +72,7 @@ func (h *Handler) GetUser(w http.ResponseWriter, r *http.Request) {
 	span.SetAttributes(attribute.String("user.id", id))
 
 	start := time.Now()
-	user, err := h.store.GetUser(id, h.slowDB)
+	user, err := h.store.GetUser(id, r.Header.Get("X-Shop-Simulation") == "slow_db")
 	duration := time.Since(start).Milliseconds()
 
 	h.reporter.SendMetric(ctx, "db.query.duration", float64(duration), "ms",
@@ -176,7 +174,7 @@ func (h *Handler) InitiateWorkflow(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 
 	// Validate user exists
-	user, err := h.store.GetUser(req.UserID, h.slowDB)
+	user, err := h.store.GetUser(req.UserID, r.Header.Get("X-Shop-Simulation") == "slow_db")
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "user not found")

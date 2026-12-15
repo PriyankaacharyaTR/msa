@@ -23,10 +23,14 @@ scrape_configs:
     static_configs:
       - targets: [localhost:9090]
 
-  # OTel Collector — exposes its own Prometheus metrics on :8888
-  - job_name: otel-collector
+  # OTel Collector — application metrics on :8888 and collector metrics on :8889
+  - job_name: app-metrics
     static_configs:
       - targets: [otel-collector:8888]
+
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:8889]
     metrics_path: /metrics
 
   # RabbitMQ — exposed via the management plugin Prometheus endpoint
@@ -34,6 +38,19 @@ scrape_configs:
     static_configs:
       - targets: [rabbitmq:15692]
     metrics_path: /metrics
+
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: [rabbitmq:15692]
+
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+
+  - job_name: tempo
+    static_configs:
+      - targets: [tempo:3200]
 
   # Platform services — health probes via blackbox style HTTP checks
   # We use Prometheus' built-in HTTP status check via probe_success
@@ -68,6 +85,7 @@ scrape_configs:
           - http://product-service:9002/health
           - http://order-service:9003/health
           - http://payment-service:9004/health
+          - http://ecommerce-ui:9005/health
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -81,8 +99,3 @@ scrape_configs:
     static_configs:
       - targets: [cadvisor:8080]
     metrics_path: /metrics
-
-  # Node exporter — host CPU/memory/disk
-  - job_name: node-exporter
-    static_configs:
-      - targets: [node-exporter:9100]

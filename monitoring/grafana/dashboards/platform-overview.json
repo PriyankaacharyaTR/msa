@@ -1,84 +1,232 @@
 {
-  "title": "Observability Platform — Infrastructure",
+  "title": "Observability Platform",
   "uid": "obs-platform-overview",
-  "schemaVersion": 38,
-  "time": {"from": "now-1h", "to": "now"},
-  "refresh": "30s",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "15s",
   "panels": [
     {
       "id": 1,
-      "title": "Service Availability",
+      "title": "Healthy services",
       "type": "stat",
-      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 4},
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
-          "expr": "count(probe_success{job=\"platform-health\"} == 1)",
-          "legendFormat": "Healthy services"
+          "refId": "A",
+          "expr": "sum(probe_success{job=~\"platform-health|apps-health\"})",
+          "legendFormat": "Healthy"
         }
-      ],
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "auto"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {"mode": "thresholds"},
-          "thresholds": {
-            "steps": [
-              {"color": "red", "value": 0},
-              {"color": "yellow", "value": 4},
-              {"color": "green", "value": 6}
-            ]
-          }
-        }
-      }
+      ]
     },
     {
       "id": 2,
-      "title": "Service Health Status",
-      "type": "table",
-      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "title": "Requests by service",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 9,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
-          "expr": "probe_success{job=~\"platform-health|apps-health\"}",
-          "legendFormat": "{{instance}}"
+          "refId": "A",
+          "expr": "sum by (service_name) (rate(app_http_request_duration_seconds_count[2m]))",
+          "legendFormat": "{{service_name}}"
         }
       ]
     },
     {
       "id": 3,
-      "title": "Container CPU Usage (%)",
+      "title": "Average request duration (seconds)",
       "type": "timeseries",
-      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 9,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
-          "expr": "rate(container_cpu_usage_seconds_total{name=~\"obs-.*\", container!=\"\"}[5m]) * 100",
-          "legendFormat": "{{name}}"
+          "refId": "A",
+          "expr": "sum by (service_name) (rate(app_http_request_duration_seconds_sum[2m])) / sum by (service_name) (rate(app_http_request_duration_seconds_count[2m]))",
+          "legendFormat": "{{service_name}}"
         }
       ]
     },
     {
       "id": 4,
-      "title": "Container Memory (MB)",
-      "type": "timeseries",
-      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "title": "Confirmed orders",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
-          "expr": "container_memory_usage_bytes{name=~\"obs-.*\"} / 1024 / 1024",
-          "legendFormat": "{{name}}"
+          "refId": "A",
+          "expr": "sum(order_created_total)",
+          "legendFormat": "Orders"
         }
       ]
     },
     {
       "id": 5,
-      "title": "RabbitMQ Queue Depth",
+      "title": "RabbitMQ queue depth",
       "type": "timeseries",
-      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 6,
+        "y": 8,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
         {
-          "expr": "rabbitmq_queue_messages{queue=~\"logs_queue|metrics_queue|traces_queue\"}",
+          "refId": "A",
+          "expr": "rabbitmq_queue_messages{job=\"rabbitmq-queues\",queue=~\"logs_queue|metrics_queue|traces_queue\"}",
           "legendFormat": "{{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "RabbitMQ publish rate by queue",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 15,
+        "y": 8,
+        "w": 9,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(rabbitmq_queue_messages_published_total{job=\"rabbitmq-queues\",queue=~\"logs_queue|metrics_queue|traces_queue\"}[2m])",
+          "legendFormat": "{{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Docker host CPU (%)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(container_cpu_usage_seconds_total{id=\"/\"}[2m]))",
+          "legendFormat": "CPU"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Docker host memory (MiB)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "container_memory_usage_bytes{id=\"/\"} / 1024 / 1024",
+          "legendFormat": "Memory"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Application logs",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=~\"user-service|product-service|order-service|payment-service\"}",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Recent checkout traces",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 10
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"order-service\" && name = \"order-service.CreateOrder\" }",
+          "limit": 20,
+          "tableType": "traces"
         }
       ]
     }

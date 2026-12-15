@@ -41,9 +41,3 @@ data:
   PRODUCT_SERVICE_URL: "http://product-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.productService.port }}"
   ORDER_SERVICE_URL: "http://order-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.orderService.port }}"
   PAYMENT_SERVICE_URL: "http://payment-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.paymentService.port }}"
-
-  # ── Failure simulation flags (off by default) ─────────────
-  SIMULATE_SLOW_DB: "false"
-  SIMULATE_TIMEOUT: "false"
-  SIMULATE_HIGH_TRAFFIC: "false"
-  SIMULATE_HTTP_500: "false"

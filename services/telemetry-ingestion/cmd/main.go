@@ -51,6 +51,7 @@ func main() {
 	mux.HandleFunc("/api/v1/telemetry/logs", h.IngestLog)
 	mux.HandleFunc("/api/v1/telemetry/metrics", h.IngestMetric)
 	mux.HandleFunc("/api/v1/telemetry/traces", h.IngestTrace)
+	mux.HandleFunc("/v1/traces", h.IngestOTLPTraces)
 
 	// Apply security middleware: CORS + secure headers + rate-limit (200 req/s)
 	rl := sharedmiddleware.NewRateLimiter(200, time.Second)

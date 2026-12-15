@@ -1,0 +1,116 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - ../infra/namespace.yaml
+  - ../infra/secret.yaml
+  - ../infra/configmap.yaml
+  - ../infra/rabbitmq.yaml
+  - ../platform/telemetry-ingestion.yaml
+  - ../platform/log-processing.yaml
+  - ../platform/metrics-aggregation.yaml
+  - ../platform/anomaly-detection.yaml
+  - ../platform/query-api.yaml
+  - ../platform/dashboard.yaml
+  - ../apps/sample-apps.yaml
+  - services.yaml
+replicas:
+  - name: telemetry-ingestion
+    count: 1
+  - name: log-processing
+    count: 1
+  - name: metrics-aggregation
+    count: 1
+  - name: query-api
+    count: 1
+  - name: dashboard
+    count: 1
+patches:
+  - target:
+      kind: ConfigMap
+      name: obs-config
+    patch: |-
+      - op: add
+        path: /data/INGEST_API_URL
+        value: http://telemetry-ingestion:8080
+  - target:
+      kind: Service
+      name: rabbitmq
+    patch: |-
+      - op: add
+        path: /spec/ports/-
+        value:
+          name: metrics
+          port: 15692
+          targetPort: 15692
+  - target:
+      kind: StatefulSet
+      name: rabbitmq
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe
+        value:
+          tcpSocket: {port: amqp}
+          periodSeconds: 15
+          failureThreshold: 5
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe
+        value:
+          tcpSocket: {port: amqp}
+          periodSeconds: 5
+      - op: add
+        path: /spec/template/spec/containers/0/startupProbe
+        value:
+          tcpSocket: {port: amqp}
+          periodSeconds: 5
+          failureThreshold: 36
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "1"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: telemetry-ingestion-hpa
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: telemetry-ingestion-hpa
+  - target:
+      kind: Deployment
+      name: log-processing|metrics-aggregation|anomaly-detection
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          fsGroup: 2000
+      - op: replace
+        path: /spec/strategy
+        value:
+          type: Recreate
+configMapGenerator:
+  - name: otel-config
+    files:
+      - config.yaml=../../vector/otel-collector-config.yaml
+  - name: prometheus-config
+    files:
+      - ../../monitoring/prometheus/prometheus.yml
+      - ../../monitoring/prometheus/alerts.yml
+  - name: grafana-datasources
+    files:
+      - ../../monitoring/grafana/provisioning/datasources/prometheus.yaml
+  - name: grafana-provisioning
+    files:
+      - ../../monitoring/grafana/provisioning/dashboards/dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - ../../monitoring/grafana/dashboards/platform-overview.json
+  - name: loki-config
+    files:
+      - local.yaml=../../monitoring/loki/loki.yaml
+  - name: tempo-config
+    files:
+      - local.yaml=../../monitoring/tempo/tempo.yaml
+  - name: vector-config
+    files:
+      - vector.yaml

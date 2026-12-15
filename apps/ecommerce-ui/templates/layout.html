@@ -1,82 +1,78 @@
-{{define "layout"}}<!DOCTYPE html>
+{{define "layout"}}<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{block "title" .}}ShopEngine{{end}}</title>
+  <link rel="icon" href="/static/images/brand.svg">
   <link rel="stylesheet" href="/static/css/store.css">
-  <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v0.20.1/bundles/datastar.js"></script>
+  <script type="module" src="/static/js/store.js"></script>
+  {{if eq .Page "simulate"}}<script defer src="/static/js/simulate.js"></script>{{end}}
 </head>
 <body>
-
-<!-- Navbar -->
-<nav class="navbar">
-  <a href="/shop" class="navbar-brand">⚡ ShopEngine</a>
-  <div class="navbar-nav">
-    <a href="/shop"     class="nav-link {{if eq .Page "shop"}}active{{end}}">🛍 Shop</a>
-    <a href="/orders"   class="nav-link {{if eq .Page "orders"}}active{{end}}">📦 Orders</a>
-    <a href="/users"    class="nav-link {{if eq .Page "users"}}active{{end}}">👤 Users</a>
-    <a href="/simulate" class="nav-link {{if eq .Page "simulate"}}active{{end}}">🧪 Simulate</a>
-  </div>
-  <div class="navbar-right">
-    <a href="http://localhost:8085" target="_blank" class="obs-link">
-      <span class="obs-dot"></span> Observability
-    </a>
-  </div>
-</nav>
-
-<!-- Page content -->
-{{block "content" .}}{{end}}
-
-<!-- Order Modal (shared across pages) -->
-<div class="modal-backdrop" id="order-modal">
-  <div class="modal">
-    <div class="modal-header">
-      <span class="modal-title">🛒 Place Order</span>
-      <button class="modal-close" onclick="closeModal()">✕</button>
-    </div>
-    <form data-on-submit="@post('/api/order', {contentType: 'form'}); closeModal()">
-      <input type="hidden" name="product_id" id="modal-product-id">
-      <input type="hidden" name="amount"     id="modal-amount">
-
-      <div class="form-group">
-        <label class="form-label">Product</label>
-        <div id="modal-product-name" style="font-weight:700;font-size:1rem;color:var(--purple-light);padding:8px 0"></div>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Select User</label>
-        <select name="user_id" class="form-control" required>
-          <option value="">— choose a user —</option>
-          {{range .Users}}
-          <option value="{{.ID}}">{{.Name}} ({{.ID}})</option>
-          {{end}}
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Quantity</label>
-        <input type="number" name="quantity" class="form-control"
-               value="1" min="1" max="10" required>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Price</label>
-        <div id="modal-price-display" style="font-size:1.5rem;font-weight:800;color:var(--purple-light)"></div>
-      </div>
-
-      <div id="order-result"></div>
-
-      <div style="display:flex;gap:10px;margin-top:8px">
-        <button type="submit" class="btn btn-primary btn-lg" style="flex:1">
-          ⚡ Confirm Order
-        </button>
-        <button type="button" class="btn btn-ghost btn-lg" onclick="closeModal()">Cancel</button>
-      </div>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M20.5 20.5 16 16 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21 3.7 13C-2.5 6 6.5-1 12 6.2 17.5-1 26.5 6 20.3 13Z"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h3l2.8 12h11.4l2.4-9H6 M10.3 20a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 1 1 2.6 0 M20.3 20a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 1 1 2.6 0"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 4v8l9 9 9-9-9-9H4z M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-6 9a1.5 1.5 0 0 0 1 2h14a1.5 1.5 0 0 0 1-2l-6-9V3M8 14h8"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M2 18 10 10l4 4 8-9m-7 0h7v7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6 18 18M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4M7 4h5v6H7zM12 14h5v6h-5z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8 11-13h-8z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3 6.4 7 1-5 5 .95 7-5.95-3.2L5.8 21.4l1.2-7-5-5 7-1z"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 17V5h13v12H8m7-9h4l3 5v4h-2m-5 0h1M8 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M4 7h16l1 14H3zM8 9V6a4 4 0 1 1 8 0v3"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap top">
+    <a class="brand" href="/shop" aria-label="ShopEngine home"><img src="/static/images/brand.svg" alt="" width="39" height="42">Shop<span>Engine</span></a>
+    <form class="search" action="/search" role="search">
+      <input id="query" type="search" name="q" maxlength="100" placeholder="Search products, brands and categories" autocomplete="off" aria-label="Search products" aria-controls="suggestions" aria-expanded="false" role="combobox">
+      <button aria-label="Search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <div id="suggestions" role="listbox" class="popover" hidden></div>
     </form>
+    <nav class="actions" aria-label="Shopping">
+      <a href="/users" aria-label="Account" id="account"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>Account</span></a>
+      <a href="/wishlist" aria-label="Wishlist"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span>Wishlist</span><b id="saved-count" hidden></b></a>
+      <a href="/cart" aria-label="Cart"><svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg><span>Cart</span><b id="cart-count">0</b></a>
+    </nav>
   </div>
+  <div class="nav-border">
+    <div class="wrap nav-row">
+      <button class="browse" id="categories" aria-expanded="false" aria-controls="category-menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg> All categories <svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <div id="category-menu" class="popover" hidden></div>
+      <nav class="nav-scroll" aria-label="Discover">
+        <a href="/search?collection=deals" class="deal"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg> Today's deals</a>
+        <a href="/search?collection=best">Bestsellers</a>
+        <a href="/search?collection=new">New arrivals</a>
+        <a href="/search?collection=trending">Trending</a>
+        <a href="/orders" class="push"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg> Orders</a>
+        <a href="/simulate"><svg class="ic" aria-hidden="true"><use href="#i-flask"/></svg> Simulate</a>
+        <a id="obs" href="http://localhost:8085" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg> Observability <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></a>
+      </nav>
+    </div>
+  </div>
+</header>
+<div id="main" tabindex="-1">
+  {{block "content" .}}{{end}}
 </div>
-
-<script src="/static/js/store.js"></script>
+<footer><div class="wrap"><strong>ShopEngine</strong><a href="/search">Shop all</a><a href="/orders">My orders</a><a href="/users">Accounts</a><a href="/simulate">Simulations</a><a href="#main">Back to top ↑</a></div></footer>
+<div role="status" id="notice" aria-live="polite" hidden></div>
 </body>
 </html>{{end}}

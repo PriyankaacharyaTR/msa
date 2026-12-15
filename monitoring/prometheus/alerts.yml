@@ -45,7 +45,7 @@ groups:
 
       - alert: RabbitMQHighQueueDepth
         expr: >
-          rabbitmq_queue_messages{queue=~"logs_queue|metrics_queue|traces_queue"} > 10000
+          rabbitmq_queue_messages{job="rabbitmq-queues",queue=~"logs_queue|metrics_queue|traces_queue"} > 10000
         for: 2m
         labels:
           severity: warning

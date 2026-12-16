@@ -16,7 +16,13 @@ transforms:
     source: |
       cri = parse_regex!(.message, r'^(?P<time>\S+) \S+ \S+ (?P<body>.*)$')
       path = parse_regex!(.file, r'/var/log/pods/[^/]+/(?P<service>[^/]+)/[^/]+$')
-      .timestamp = parse_timestamp(cri.time, format: "%+") ?? now()
+      ts = parse_timestamp(cri.time, format: "%+") ?? now()
+      # Clamp replayed/backlog entries so Loki never rejects a push as too old
+      # or out of order; fresh entries keep their original timestamp.
+      if to_unix_timestamp(ts) < (to_unix_timestamp(now()) - 120) {
+        ts = now()
+      }
+      .timestamp = ts
       .message = cri.body
       .service = path.service
       .level = "info"
@@ -35,6 +41,7 @@ sinks:
     endpoint: "http://loki:3100"
     labels:
       service: "{{ service }}"
+      service_name: "{{ service }}"
       level: "{{ level }}"
     encoding:
       codec: json

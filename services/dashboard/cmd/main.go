@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
-	"text/template"
+	"html/template"
 	"time"
 
 	"observability/dashboard/internal/api"
@@ -200,7 +200,7 @@ func templateFuncs() template.FuncMap {
 			if t.IsZero() {
 				return "—"
 			}
-			return t.UTC().Format("2006-01-02 15:04:05")
+			return t.UTC().Format(time.RFC3339)
 		},
 		"formatMs": func(ms float64) string {
 			return fmt.Sprintf("%.0f ms", ms)

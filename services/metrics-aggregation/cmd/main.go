@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+
+	amqp "github.com/rabbitmq/amqp091-go"
 	"log"
 	"net/http"
 	"os"
@@ -69,6 +71,7 @@ func main() {
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	brokerClosed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	done := make(chan struct{})
 
 	go func() {
@@ -80,11 +83,15 @@ func main() {
 
 	go func() {
 		if err := cons.Start(done); err != nil {
-			log.Printf("[metrics-aggregation] consumer error: %v", err)
+			log.Fatalf("[metrics-aggregation] consumer error: %v", err)
 		}
 	}()
 
-	<-quit
+	select {
+	case <-quit:
+	case err := <-brokerClosed:
+		log.Fatalf("RabbitMQ channel closed: %v", err)
+	}
 	log.Println("[metrics-aggregation] shutting down...")
 	close(done)
 

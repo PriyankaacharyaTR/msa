@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{block "title" .}}ObsEngine — Observability Platform{{end}}</title>
   <link rel="icon" href="/static/images/brand.svg">
-  <link rel="stylesheet" href="/static/css/dashboard.css">
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=shopengine-light-20261215">
   <!-- Datastar — reactive hypermedia for SSE-driven updates -->
   <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v0.20.1/bundles/datastar.js"></script>
   <!-- Chart.js for metrics visualizations -->
@@ -58,8 +58,8 @@
     <header class="topbar">
       <h2>{{block "page-title" .}}Dashboard{{end}}</h2>
       <div class="topbar-actions">
-        <span class="text-xs text-muted">{{formatTime .Now}}</span>
-        <a href="/overview" class="btn btn-ghost btn-sm">↺ Refresh</a>
+        <time class="text-xs text-muted" datetime="{{formatTime .Now}}">{{formatTime .Now}}</time>
+        <a href="" class="btn btn-ghost btn-sm">↺ Refresh</a>
       </div>
     </header>
     <main class="page-content">
@@ -67,6 +67,6 @@
     </main>
   </div>
 
-  <script src="/static/js/dashboard.js"></script>
+  <script src="/static/js/dashboard.js?v=live2"></script>
 </body>
 </html>{{end}}

@@ -22,6 +22,7 @@
     <a href="/traces" class="btn btn-ghost">Reset</a>
   </div>
 </form>
+<div id="live-results">
 
 {{if and $traces $traces.Data}}
   <!-- Trace list -->
@@ -51,7 +52,7 @@
             <td class="td-primary text-xs">{{.ServiceName}}</td>
             <td class="text-xs">{{.Message | printf "%.80s"}}</td>
             <td><span class="badge {{levelClass .Level}}">{{.Level}}</span></td>
-            <td class="text-xs td-mono">{{formatTime .Timestamp}}</td>
+            <td class="text-xs td-mono"><time datetime="{{formatTime .Timestamp}}">{{formatTime .Timestamp}}</time></td>
           </tr>
           {{end}}
         </tbody>
@@ -80,7 +81,7 @@
               {{.Message | printf "%.40s"}}
             </div>
           </div>
-          <div class="span-duration text-xs">{{formatTime .Timestamp}}</div>
+          <div class="span-duration text-xs"><time datetime="{{formatTime .Timestamp}}">{{formatTime .Timestamp}}</time></div>
         </div>
         {{end}}
         {{end}}
@@ -104,4 +105,5 @@
   </div>
 {{end}}
 
+</div>
 {{end}}

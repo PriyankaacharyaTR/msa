@@ -18,6 +18,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -100,6 +101,9 @@ type Detector struct {
 	store             *store.Store
 	metricsServiceURL string
 	logsServiceURL    string
+	telemetryURL      string
+	queryAPIURL       string
+	dashboardURL      string
 	thresholds        Thresholds
 	client            *http.Client
 	dedupe            *dedupeState
@@ -107,6 +111,10 @@ type Detector struct {
 	// rolling baseline for traffic-spike detection (map[service]avgCountPerWindow)
 	trafficBaseline map[string]float64
 	trafficMu       sync.Mutex
+
+	// consecutive health-check misses per service, so a single transient
+	// timeout does not raise a service_unavailable alert
+	healthMisses map[string]int
 }
 
 // New creates a Detector.
@@ -115,11 +123,22 @@ func New(s *store.Store, metricsURL, logsURL string, t Thresholds) *Detector {
 		store:             s,
 		metricsServiceURL: metricsURL,
 		logsServiceURL:    logsURL,
+		telemetryURL:      getEnv("TELEMETRY_INGESTION_URL", "http://localhost:8080"),
+		queryAPIURL:       getEnv("QUERY_API_URL", "http://localhost:8084"),
+		dashboardURL:      getEnv("DASHBOARD_URL", "http://localhost:8085"),
 		thresholds:        t,
-		client:            &http.Client{Timeout: 10 * time.Second},
+		client:            &http.Client{Timeout: 3 * time.Second},
 		dedupe:            newDedupeState(t.DedupeWindowSeconds),
 		trafficBaseline:   make(map[string]float64),
+		healthMisses:      make(map[string]int),
 	}
+}
+
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
 
 // EvaluateAll runs all six detectors for the most recent evaluation window.
@@ -279,26 +298,40 @@ func (d *Detector) detectTrafficSpikes(from, to time.Time) {
 
 // ---- Rule: service unavailability -------------------------------------------
 
+// detectServiceUnavailability probes platform health endpoints. A service must
+// miss two consecutive evaluations before an alert fires, and alerts are
+// auto-resolved once the service answers again so the dashboards always
+// reflect the current state.
 func (d *Detector) detectServiceUnavailability() {
 	endpoints := map[string]string{
-		"telemetry-ingestion":  "http://telemetry-ingestion:8080/health",
+		"telemetry-ingestion":  d.telemetryURL + "/health",
 		"log-processing":       d.logsServiceURL + "/health",
 		"metrics-aggregation":  d.metricsServiceURL + "/health",
+		"query-api":            d.queryAPIURL + "/health",
+		"dashboard":            d.dashboardURL + "/health",
 	}
 	for svcName, url := range endpoints {
-		resp, err := d.client.Get(url)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			if resp != nil {
-				resp.Body.Close()
-			}
-			if !d.dedupe.allow(svcName, "service_unavailable") {
-				continue
-			}
-			desc := fmt.Sprintf("Service %s is unreachable or returning non-200: %v", svcName, err)
-			d.emit(svcName, "service_unavailable", "critical", desc, "", 0, 0)
-		} else {
+		healthy := false
+		if resp, err := d.client.Get(url); err == nil {
 			resp.Body.Close()
+			healthy = resp.StatusCode == http.StatusOK
 		}
+		if healthy {
+			d.healthMisses[svcName] = 0
+			if resolved, err := d.store.ResolveServiceConditions(svcName, "service_unavailable"); err == nil && resolved > 0 {
+				log.Printf("[detector] resolved %d service_unavailable alert(s) for %s", resolved, svcName)
+			}
+			continue
+		}
+		d.healthMisses[svcName]++
+		if d.healthMisses[svcName] < 2 {
+			continue
+		}
+		if !d.dedupe.allow(svcName, "service_unavailable") {
+			continue
+		}
+		desc := fmt.Sprintf("Service %s failed health checks on two consecutive evaluations", svcName)
+		d.emit(svcName, "service_unavailable", "critical", desc, "", 0, 0)
 	}
 }
 

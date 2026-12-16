@@ -316,24 +316,40 @@ their Docker volumes.
 
 ### Single-node kind cluster on Docker Desktop
 
-Build the project images with `docker compose build` and create the cluster with
-`kind create cluster --name observability`. Load the local `obs/*:latest` images into
-the `observability` cluster with `kind load docker-image --name observability`, then apply
-the local overlay from the repository root:
+Docker Desktop already has a one-node Kind cluster named `kind-observability`. Use
+that context and keep Docker Compose stopped while forwarding ports. Compose and Kind
+use the same local ports, and this project needs the available Docker memory for RabbitMQ.
 
 ```powershell
-kubectl kustomize k8s/local --load-restrictor LoadRestrictionsNone |
-    kubectl --context kind-observability apply -f -
-kubectl --context kind-observability -n observability wait --for=condition=Available deployment --all --timeout=5m
-kubectl --context kind-observability -n observability rollout status statefulset/rabbitmq --timeout=5m
 docker compose stop
+powershell -ExecutionPolicy Bypass -File k8s/local/load-images.ps1
+powershell -ExecutionPolicy Bypass -File k8s/local/deploy.ps1
 powershell -ExecutionPolicy Bypass -File k8s/local/forward.ps1
 ```
 
-The forwards serve the same ShopEngine, ObsEngine, Grafana, Prometheus, and RabbitMQ
+Rebuild any locally changed `obs/*` image with Docker Compose before running the image
+loader. The loader imports local images into Kind's containerd store. The deploy script
+renders the overlay and waits for RabbitMQ and every platform deployment. This is
+required because the overlay references manifests and configuration files in sibling
+project directories.
+
+When updating an existing cluster, restart the deployments whose images you rebuilt
+after importing them. For the simulation and telemetry changes, run the following
+before starting the port forwards. Existing pods keep their original image even when
+a new image has been imported under the same tag.
+
+```powershell
+kubectl --context kind-observability -n observability rollout restart deployment/ecommerce-ui deployment/dashboard deployment/telemetry-ingestion deployment/log-processing deployment/metrics-aggregation deployment/anomaly-detection
+```
+
+Use ShopEngine at [http://localhost:9005/shop](http://localhost:9005/shop), ObsEngine
+at [http://localhost:8085](http://localhost:8085), and Grafana at
+[http://localhost:3000](http://localhost:3000). The forwards serve the same
+ShopEngine, ObsEngine, Grafana, Prometheus, and RabbitMQ
 links in the local service table. They bind to loopback and run until their
 `kubectl` processes exit. Restart the forwards after a pod or Windows restart.
-The kind cluster uses separate persistent volumes from Docker Compose.
+The Kind cluster uses separate persistent volumes from Docker Compose. To return to
+Compose, stop the hidden port-forward processes and run `docker compose start`.
 
 ### Quick start with Helm (Minikube)
 
@@ -456,7 +472,7 @@ Shopper profiles are shared demo records without authentication. The Go services
 
 ### Fault simulations in ShopEngine
 
-Open [Simulate](http://localhost:9005/simulate) after starting the updated application. Choose **Run once** or **Run 5 times**. **Stop after this request** cancels the remaining tests. Each fault applies only to the selected test requests. Ordinary checkouts stay independent. No environment flags, restarts or manual API calls are needed.
+Open [Simulate](http://localhost:9005/simulate) after starting the updated application. Choose **Run once** or **Run 5 times**. **Stop after this request** cancels the remaining tests. Each fault applies only to the selected test requests. Ordinary checkouts stay independent. No environment flags, restarts or manual API calls are needed. The Test results card also shows a **Live platform status** list: every linked component (ObsEngine, Prometheus, Grafana, RabbitMQ, Tempo, Loki, the OTel collector, Vector, and the order and payment services) is probed through its real API and refreshes every 10 seconds. ObsEngine pages refresh themselves every few seconds, so new logs, metrics, traces and alerts appear without reloading.
 
 - **Normal checkout** places a sample order. Compare it with **Slow database** using the payment or order target. The user and product targets perform standalone lookups.
 - **Payment failure** lets you set a decline probability from 0 to 100%. At 100% every test payment is declined.
@@ -507,7 +523,7 @@ kubectl get pods -n observability -w   # watch recreation
 
 1. **SQLite single-writer** — `MaxOpenConns(1)` is set on all SQLite connections. Under very high write load the services will queue writes rather than fan out. For production, replace SQLite with PostgreSQL and remove this constraint.
 
-2. **Anomaly detection polling** — The detector polls sibling services every 30 seconds over HTTP rather than consuming from RabbitMQ directly. This means anomaly detection latency is up to 30 seconds plus the evaluation window (5 minutes of data).
+2. **Anomaly detection polling** — The detector polls sibling services every 5 seconds by default and evaluates the previous 5 minutes of data.
 
 3. **In-memory sample app state** — The four e-commerce sample apps (users, products, orders, payments) use in-memory maps. Data is lost on restart. This is intentional — they exist only to generate telemetry.
 

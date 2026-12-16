@@ -444,3 +444,9 @@ footer strong {color:var(--ink);margin-right:auto}
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after {scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+/* Live platform status chips on the simulation page */
+.sim-status-list {list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
+.sim-status-list li {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px}
+.sim-status-list a {color:var(--link);font-weight:650}
+.sim-status-detail {color:#5c6779;font-size:13px}

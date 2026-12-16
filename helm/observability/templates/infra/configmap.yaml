@@ -36,6 +36,18 @@ data:
   ANOMALY_API_URL: "http://anomaly-detection.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.anomalyDetection.port }}"
   LOGS_API_URL: "http://log-processing.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.logProcessing.port }}"
   METRICS_API_URL: "http://metrics-aggregation.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.metricsAggregation.port }}"
+  DASHBOARD_URL: "http://dashboard.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.dashboard.port }}"
+
+  # ── Component status probes for the ShopEngine test panel ──
+  OBS_ENGINE_URL: "http://dashboard.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.dashboard.port }}"
+  PROMETHEUS_URL: "http://prometheus.{{ .Release.Namespace }}.svc.cluster.local:9090"
+  GRAFANA_URL: "http://grafana.{{ .Release.Namespace }}.svc.cluster.local:3000"
+  RABBITMQ_MANAGEMENT_URL: "http://rabbitmq.{{ .Release.Namespace }}.svc.cluster.local:15672"
+  RABBITMQ_USER: {{ .Values.rabbitmq.user | quote }}
+  TEMPO_URL: "http://tempo.{{ .Release.Namespace }}.svc.cluster.local:3200"
+  LOKI_URL: "http://loki.{{ .Release.Namespace }}.svc.cluster.local:3100"
+  OTEL_COLLECTOR_URL: "http://otel-collector.{{ .Release.Namespace }}.svc.cluster.local:8888"
+  VECTOR_URL: "http://vector.{{ .Release.Namespace }}.svc.cluster.local:8686"
 
   # ── App inter-service URLs ─────────────────────────────────
   PRODUCT_SERVICE_URL: "http://product-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.productService.port }}"

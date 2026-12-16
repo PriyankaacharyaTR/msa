@@ -65,7 +65,14 @@ func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "users.html", map[string]any{"Page": "users"})
 }
 func (h *Handler) Simulate(w http.ResponseWriter, r *http.Request) {
-	h.render(w, "simulate.html", map[string]any{"Page": "simulate"})
+	components := h.client.ComponentStatuses(r.Context())
+	h.render(w, "simulate.html", map[string]any{"Page": "simulate", "Components": components})
+}
+
+// APIComponents returns live status for every linked platform component.
+func (h *Handler) APIComponents(w http.ResponseWriter, r *http.Request) {
+	components := h.client.ComponentStatuses(r.Context())
+	writeJSON(w, 200, components)
 }
 
 // Health

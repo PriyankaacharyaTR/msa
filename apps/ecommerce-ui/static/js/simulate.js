@@ -2,6 +2,25 @@
 const simulationPanel = document.getElementById('simulation-panel');
 if (simulationPanel) setupSimulations(simulationPanel);
 
+// Keep the live platform status list current without a page refresh.
+async function refreshComponentStatus() {
+  const list = document.getElementById('component-status');
+  if (!list || document.hidden) return;
+  try {
+    const response = await fetch('/api/components', {cache: 'no-store'});
+    if (!response.ok) throw new Error(response.statusText);
+    const components = await response.json();
+    for (const item of components) {
+      const row = list.querySelector(`[data-component="${item.name}"]`);
+      if (!row) continue;
+      const badge = row.querySelector('strong');
+      badge.className = item.up ? 'status-confirmed' : 'status-failed';
+      badge.textContent = item.status;
+      row.querySelector('.sim-status-detail').textContent = item.detail;
+    }
+  } catch (_) { /* retried on the next interval */ }
+}
+
 function setupSimulations(panel) {
   const test = panel.querySelector('#request-test');
   const status = panel.querySelector('#sim-result');
@@ -30,14 +49,21 @@ function setupSimulations(panel) {
     const badge = document.createElement('strong');
     badge.className = data.code >= 400 ? 'status-failed' : 'status-confirmed';
     badge.textContent = 'HTTP ' + data.code;
-    row.append(badge, ' ' + data.message + ' (' + data.duration_ms + ' ms)');
+    const completed = new Date();
+    const timestamp = document.createElement('time');
+    timestamp.dateTime = completed.toISOString();
+    timestamp.textContent = completed.toLocaleTimeString(undefined, {timeZoneName: 'short'});
+    row.append(timestamp, ' ', badge, ' ' + data.message + ' (' + data.duration_ms + ' ms)');
     if (data.trace_id) {
       const link = document.createElement('a');
       link.href = 'http://localhost:8085/traces?trace_id=' + encodeURIComponent(data.trace_id);
       link.target = '_blank';
       link.rel = 'noopener';
       link.textContent = 'View trace ' + data.trace_id.slice(0, 8);
-      row.append(' ', link);
+      const logs = link.cloneNode(false);
+      logs.href = 'http://localhost:8085/logs?trace_id=' + encodeURIComponent(data.trace_id);
+      logs.textContent = 'View request logs';
+      row.append(' ', logs, ' ', link);
     }
     results.append(row);
   }
@@ -81,4 +107,6 @@ function setupSimulations(panel) {
   }
 
   panel.querySelectorAll('form').forEach(form => form.addEventListener('submit', run));
+  refreshComponentStatus();
+  setInterval(refreshComponentStatus, 10000);
 }

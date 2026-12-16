@@ -30,11 +30,10 @@
     <a href="/metrics" class="btn btn-ghost">Reset</a>
   </div>
 </form>
+<div id="live-results">
 
 <!-- Serialise metrics data for JS charts -->
-<script id="metrics-data" type="application/json">
-{{if $m}}{"data":{{range $i,$v := $m.Data}}{{if $i}},{{end}}{"service_name":"{{$v.ServiceName}}","metric_name":"{{$v.MetricName}}","avg":{{$v.Avg}},"p95":{{$v.P95}},"p99":{{$v.P99}},"min":{{$v.Min}},"max":{{$v.Max}},"count":{{$v.Count}},"window_start":"{{formatTime $v.WindowStart}}","window_end":"{{formatTime $v.WindowEnd}}"}{{end}}],"total":{{$m.Total}}}{{else}}{"data":[],"total":0}{{end}}
-</script>
+<script id="metrics-data" type="application/json">{{.Metrics}}</script>
 
 <!-- Chart grid -->
 <div class="grid-2 mb-6">
@@ -54,6 +53,18 @@
     <div class="card-header"><span class="card-title">Error Rate (%)</span></div>
     <div class="card-body">
       <div class="chart-container"><canvas id="chart-error-rate"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Recorded failures per window</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-errors"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Requests per window</span></div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="chart-requests"></canvas></div>
     </div>
   </div>
   <div class="card">
@@ -86,7 +97,7 @@
           <tr>
             <td class="td-primary">{{.ServiceName}}</td>
             <td class="font-mono text-xs">{{.MetricName}}</td>
-            <td class="text-xs td-mono">{{formatTime .WindowStart}}</td>
+            <td class="text-xs td-mono"><time datetime="{{formatTime .WindowStart}}">{{formatTime .WindowStart}}</time></td>
             <td>{{.Count}}</td>
             <td>{{printf "%.2f" .Avg}}</td>
             <td>{{printf "%.2f" .Min}}</td>
@@ -108,4 +119,5 @@
   </div>
 </div>
 
+</div>
 {{end}}

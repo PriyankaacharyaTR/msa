@@ -29,6 +29,11 @@ spec:
               value: "9005"
             - name: USER_SERVICE_URL
               value: "http://user-service:9001"
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: obs-secrets
+                  key: rabbitmq-password
           readinessProbe:
             httpGet:
               path: /health

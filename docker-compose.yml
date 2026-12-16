@@ -313,12 +313,15 @@ services:
       DB_PATH: "/app/data/anomalies.db"
       METRICS_SERVICE_URL: "http://metrics-aggregation:8082"
       LOGS_SERVICE_URL: "http://log-processing:8081"
+      TELEMETRY_INGESTION_URL: "http://telemetry-ingestion:8080"
+      QUERY_API_URL: "http://query-api:8084"
+      DASHBOARD_URL: "http://dashboard:8085"
       HIGH_RESPONSE_TIME_MS: ${HIGH_RESPONSE_TIME_MS:-2000}
       ERROR_RATE_THRESHOLD: ${ERROR_RATE_THRESHOLD:-10}
       CPU_THRESHOLD: ${CPU_THRESHOLD:-90}
       MEMORY_THRESHOLD: ${MEMORY_THRESHOLD:-90}
       TRAFFIC_SPIKE_RATIO: ${TRAFFIC_SPIKE_RATIO:-3}
-      EVAL_INTERVAL_SECONDS: ${EVAL_INTERVAL_SECONDS:-30}
+      EVAL_INTERVAL_SECONDS: ${EVAL_INTERVAL_SECONDS:-5}
       DEDUPE_WINDOW_SECONDS: ${DEDUPE_WINDOW_SECONDS:-300}
     volumes:
       - anomaly_data:/app/data
@@ -410,6 +413,16 @@ services:
       PRODUCT_SERVICE_URL: "http://product-service:9002"
       ORDER_SERVICE_URL:   "http://order-service:9003"
       PAYMENT_SERVICE_URL: "http://payment-service:9004"
+      OBS_ENGINE_URL:      "http://dashboard:8085"
+      PROMETHEUS_URL:       "http://prometheus:9090"
+      GRAFANA_URL:          "http://grafana:3000"
+      RABBITMQ_MANAGEMENT_URL: "http://rabbitmq:15672"
+      RABBITMQ_USER:        "${RABBITMQ_USER:-guest}"
+      RABBITMQ_PASSWORD:    "${RABBITMQ_PASS:-guest}"
+      TEMPO_URL:            "http://tempo:3200"
+      LOKI_URL:             "http://loki:3100"
+      OTEL_COLLECTOR_URL:   "http://otel-collector:8888"
+      VECTOR_URL:           "http://vector:8686"
       TEMPLATES_DIR: "/app/templates"
       STATIC_DIR:    "/app/static"
     depends_on:

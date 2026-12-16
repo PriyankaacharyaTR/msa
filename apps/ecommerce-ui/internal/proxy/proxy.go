@@ -13,19 +13,21 @@ import (
 
 // Client calls the four e-commerce microservices.
 type Client struct {
-	userURL    string
-	productURL string
-	orderURL   string
-	paymentURL string
-	http       *http.Client
+	userURL     string
+	productURL  string
+	orderURL    string
+	paymentURL  string
+	components  ComponentEndpoints
+	http        *http.Client
 }
 
-func New(userURL, productURL, orderURL, paymentURL string) *Client {
+func New(userURL, productURL, orderURL, paymentURL string, components ComponentEndpoints) *Client {
 	return &Client{
 		userURL:    userURL,
 		productURL: productURL,
 		orderURL:   orderURL,
 		paymentURL: paymentURL,
+		components: components,
 		http:       &http.Client{Timeout: 15 * time.Second},
 	}
 }

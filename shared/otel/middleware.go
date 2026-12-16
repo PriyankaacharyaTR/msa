@@ -5,6 +5,7 @@ package otel
 import (
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -14,6 +15,16 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// middlewareReporters keeps one telemetry Reporter per instrumented service so
+// request metrics can be delivered even when a handler creates none itself.
+var middlewareReporters sync.Map // service name -> *Reporter
+
+func reporterFor(serviceName string) *Reporter {
+	any, _ := middlewareReporters.LoadOrStore(serviceName, NewReporter(serviceName, ""))
+	return any.(*Reporter)
+}
+
 
 // responseWriter wraps http.ResponseWriter to capture the status code.
 type responseWriter struct {
@@ -83,6 +94,20 @@ func TraceMiddleware(serviceName string, next http.Handler) http.Handler {
 			span.SetStatus(codes.Error, fmt.Sprintf("HTTP %d", rw.statusCode))
 		} else {
 			span.SetStatus(codes.Ok, "")
+		}
+
+		// Every request feeds the platform's aggregated metrics so error
+		// rates, latency and traffic reflect live activity across services.
+		rep := reporterFor(serviceName)
+		labels := map[string]string{"service": serviceName}
+		rep.SendMetric(ctx, "request_count", 1, "count", labels)
+		rep.SendMetric(ctx, "response_time", float64(duration.Milliseconds()), "ms", labels)
+		if rw.statusCode >= 500 {
+			rep.SendMetric(ctx, "http.errors", 1, "count", labels)
+		}
+		if cpu, mem, ok := sampleUtilization(serviceName); ok {
+			rep.SendMetric(ctx, "cpu_utilization", cpu, "percent", labels)
+			rep.SendMetric(ctx, "memory_utilization", mem, "percent", labels)
 		}
 	})
 }

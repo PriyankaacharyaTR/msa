@@ -34,6 +34,7 @@
     <a href="/logs" class="btn btn-ghost">Reset</a>
   </div>
 </form>
+<div id="live-results">
 
 <div class="card">
   <div class="card-header">
@@ -58,7 +59,7 @@
         {{if $logs.Data}}
           {{range $logs.Data}}
           <tr>
-            <td class="text-xs td-mono">{{formatTime .Timestamp}}</td>
+            <td class="text-xs td-mono"><time datetime="{{formatTime .Timestamp}}">{{formatTime .Timestamp}}</time></td>
             <td class="td-primary text-xs">{{.ServiceName}}</td>
             <td><span class="badge {{levelClass .Level}}">{{.Level}}</span></td>
             <td class="text-xs text-secondary">{{.Category}}</td>
@@ -110,4 +111,5 @@
   {{end}}
 </div>
 
+</div>
 {{end}}

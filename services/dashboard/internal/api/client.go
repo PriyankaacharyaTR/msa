@@ -271,16 +271,6 @@ func (c *Client) GetOverviewStats() (*OverviewStats, error) {
 	alerts, err := c.GetAlerts("", "", "", from, "", 20, 0)
 	if err == nil {
 		stats.RecentAlerts = alerts.Data
-		stats.TotalAlerts = alerts.Total
-		for _, a := range alerts.Data {
-			if a.Status == "open" {
-				stats.OpenAlerts++
-			}
-			if a.Severity == "critical" && a.Status == "open" {
-				stats.CriticalAlerts++
-			}
-			stats.AlertsByStatus[a.Status]++
-		}
 	}
 
 	// Anomaly stats
@@ -299,6 +289,22 @@ func (c *Client) GetOverviewStats() (*OverviewStats, error) {
 					stats.AlertsByStatus[k] = int(n)
 				}
 			}
+		}
+	}
+
+	stats.OpenAlerts = stats.AlertsByStatus["open"]
+	for _, n := range stats.AlertsByStatus {
+		stats.TotalAlerts += n
+	}
+	if critical, err := c.GetAlerts("", "open", "critical", "", "", 1, 0); err == nil {
+		stats.CriticalAlerts = critical.Total
+	}
+
+	// Error rate over the last five minutes, from stored logs.
+	logsFrom := time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)
+	if totals, err := c.GetLogs("", "", "", "", logsFrom, "", 1, 0); err == nil && totals.Total > 0 {
+		if errors, err := c.GetLogs("", "error", "", "", logsFrom, "", 1, 0); err == nil {
+			stats.ErrorRate = float64(errors.Total) / float64(totals.Total) * 100
 		}
 	}
 

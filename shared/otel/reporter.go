@@ -65,17 +65,24 @@ type Reporter struct {
 }
 
 // NewReporter creates a Reporter for the given service.
-// It starts a background goroutine to handle fire-and-forget sends asynchronously.
+// It starts background workers to handle fire-and-forget sends
+// asynchronously, so bursts of simulated failures are delivered
+// without a long serial drain.
 func NewReporter(serviceName, ingestURL string) *Reporter {
+	if ingestURL == "" {
+		ingestURL = IngestURL()
+	}
 	r := &Reporter{
 		serviceName: serviceName,
 		ingestURL:   ingestURL,
 		client:      &http.Client{Timeout: 5 * time.Second},
 		meter:       otel.Meter(serviceName),
-		asyncQueue:  make(chan func(), 256),
+		asyncQueue:  make(chan func(), 4096),
 		done:        make(chan struct{}),
 	}
-	go r.worker()
+	for i := 0; i < 4; i++ {
+		go r.worker()
+	}
 	return r
 }
 

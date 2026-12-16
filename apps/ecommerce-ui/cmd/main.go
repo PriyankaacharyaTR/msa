@@ -23,7 +23,19 @@ func main() {
 		log.Fatalf("[ecommerce-ui] templates: %v", err)
 	}
 
-	client := proxy.New(cfg.UserServiceURL, cfg.ProductServiceURL, cfg.OrderServiceURL, cfg.PaymentServiceURL)
+	client := proxy.New(cfg.UserServiceURL, cfg.ProductServiceURL, cfg.OrderServiceURL, cfg.PaymentServiceURL,
+		proxy.ComponentEndpoints{
+			Dashboard:     cfg.ObsEngineURL,
+			Prometheus:    cfg.PrometheusURL,
+			Grafana:       cfg.GrafanaURL,
+			RabbitMQ:      cfg.RabbitMQURL,
+			RabbitMQUser:  cfg.RabbitMQUser,
+			RabbitMQPass:  cfg.RabbitMQPassword,
+			Tempo:         cfg.TempoURL,
+			Loki:          cfg.LokiURL,
+			OTelCollector: cfg.OTelCollectorURL,
+			Vector:        cfg.VectorURL,
+		})
 	h := handler.New(client, templates)
 
 	mux := http.NewServeMux()
@@ -39,6 +51,7 @@ func main() {
 	mux.HandleFunc("/api/order", h.APIPlaceOrder)
 	mux.HandleFunc("/api/users", h.APICreateUser)
 	mux.HandleFunc("/api/simulate", h.APISimulate)
+	mux.HandleFunc("/api/components", h.APIComponents)
 	mux.HandleFunc("/api/products", h.APIProducts)
 	mux.HandleFunc("/api/orders", h.APIOrders)
 

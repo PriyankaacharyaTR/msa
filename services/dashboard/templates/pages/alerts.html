@@ -35,6 +35,7 @@
     <a href="/alerts" class="btn btn-ghost">Reset</a>
   </div>
 </form>
+<div id="live-results">
 
 <div class="card">
   <div class="card-header">
@@ -68,7 +69,7 @@
             </td>
             <td><span class="badge {{severityClass .Severity}}">{{.Severity}}</span></td>
             <td class="alert-status"><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
-            <td class="text-xs td-mono">{{formatTime .CreatedAt}}</td>
+            <td class="text-xs td-mono"><time datetime="{{formatTime .CreatedAt}}">{{formatTime .CreatedAt}}</time></td>
             <td class="alert-actions">
               {{if eq .Status "open"}}
                 <button onclick="updateAlertStatus({{.ID}}, 'acknowledged')" class="btn btn-sm btn-ghost">Acknowledge</button>
@@ -102,4 +103,5 @@
   </div>
 </div>
 
+</div>
 {{end}}

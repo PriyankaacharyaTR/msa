@@ -47,17 +47,27 @@
       </div>
       <p id="sim-result" role="status">Select a scenario and run a test to see the response here.</p>
       <ol id="run-log" aria-live="polite"></ol>
+      <h3 class="form-label">Live platform status</h3>
+      <ul id="component-status" class="sim-status-list">
+        {{range .Components}}
+        <li data-component="{{.Name}}">
+          <a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}} ↗</a>
+          <strong class="{{if .Up}}status-confirmed{{else}}status-failed{{end}}">{{.Status}}</strong>
+          <small class="sim-status-detail">{{.Detail}}</small>
+        </li>
+        {{end}}
+      </ul>
       <div class="sim-links">
         <a href="http://localhost:8085/logs" target="_blank" rel="noopener">Logs ↗</a>
         <a href="http://localhost:8085/metrics" target="_blank" rel="noopener">Metrics ↗</a>
+        <a href="http://localhost:9090/graph" target="_blank" rel="noopener">Prometheus queries ↗</a>
+        <a href="http://localhost:15672/#/queues" target="_blank" rel="noopener">RabbitMQ queues ↗</a>
         <a href="http://localhost:8085/traces" target="_blank" rel="noopener">Traces ↗</a>
         <a href="http://localhost:8085/alerts" target="_blank" rel="noopener">Alerts ↗</a>
         <a href="http://localhost:8085/services" target="_blank" rel="noopener">Service health ↗</a>
         <a href="http://localhost:3000/d/obs-platform-overview/observability-platform" target="_blank" rel="noopener">Grafana dashboard ↗</a>
-        <a href="http://localhost:9090/graph" target="_blank" rel="noopener">Prometheus queries ↗</a>
         <a href="http://localhost:9090/targets" target="_blank" rel="noopener">Prometheus targets ↗</a>
         <a href="http://localhost:9090/alerts" target="_blank" rel="noopener">Prometheus alerts ↗</a>
-        <a href="http://localhost:15672/#/queues" target="_blank" rel="noopener">RabbitMQ queues ↗</a>
         <a href="http://localhost:8888/metrics" target="_blank" rel="noopener">OTel app metrics ↗</a>
         <a href="http://localhost:8686/health" target="_blank" rel="noopener">Vector health ↗</a>
         <a href="http://localhost:9003/orders" target="_blank" rel="noopener">Order service ↗</a>
@@ -89,6 +99,6 @@
       </fieldset>
     </form>
   </div>
-  <p class="sim-note">Bursts run once. ObsEngine checks for anomalies every 30 seconds by default. Alerts depend on recent data and thresholds.</p>
+  <p class="sim-note">Bursts run once. ObsEngine checks for anomalies every 5 seconds by default. Alerts depend on recent data and thresholds.</p>
 </main>
 {{end}}

@@ -47,7 +47,7 @@ func TestSimulationRouting(t *testing.T) {
 				w.Write([]byte(`{"message":"test"}`))
 			}))
 			defer backend.Close()
-			h := New(proxy.New(backend.URL, backend.URL, backend.URL, backend.URL), nil)
+			h := New(proxy.New(backend.URL, backend.URL, backend.URL, backend.URL, proxy.ComponentEndpoints{}), nil)
 			input := url.Values{"scenario": {tc.scenario}, "count": {"25"}, "percent": {"100"}}
 			req := httptest.NewRequest("POST", "/api/simulate", strings.NewReader(input.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

@@ -1,6 +1,7 @@
 {{define "title"}}Overview — ObsEngine{{end}}
 {{define "page-title"}}Platform Overview{{end}}
 {{define "content"}}
+<div id="live-results">
 
 {{$s := .Stats}}
 
@@ -45,6 +46,11 @@
       {{if gt $s.AvgResponseMs 0.0}}{{formatMs $s.AvgResponseMs}}{{else}}— ms{{end}}
     </div>
     <div class="sub">last 30 min</div>
+  </div>
+  <div class="stat-card">
+    <div class="label">Error Rate</div>
+    <div class="value stat-critical" id="stat-error-rate">{{printf "%.1f" $s.ErrorRate}}%</div>
+    <div class="sub">last 5 min</div>
   </div>
 </div>
 
@@ -102,7 +108,7 @@
         <span class="metric-value stat-healthy">{{index $statusMap "resolved"}}</span>
       </div>
       <div style="margin-top:16px;font-size:0.75rem;color:var(--text-muted)">
-        Anomaly detectors run every 30 seconds.<br>
+        Alerts appear when a detection rule crosses its threshold.<br>
         Detection rules: response_time, error_rate, cpu, memory, traffic_spike, service_unavailable.
       </div>
     </div>
@@ -139,4 +145,5 @@
   </div>
 </div>
 
+</div>
 {{end}}

@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+
+	amqp "github.com/rabbitmq/amqp091-go"
 	"log"
 	"net/http"
 	"os"
@@ -74,6 +76,7 @@ func main() {
 	// Graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	brokerClosed := ch.NotifyClose(make(chan *amqp.Error, 1))
 
 	go func() {
 		log.Printf("[ingestion] listening on :%s", cfg.HTTPPort)
@@ -82,7 +85,11 @@ func main() {
 		}
 	}()
 
-	<-quit
+	select {
+	case <-quit:
+	case err := <-brokerClosed:
+		log.Fatalf("RabbitMQ channel closed: %v", err)
+	}
 	log.Println("[ingestion] shutting down...")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

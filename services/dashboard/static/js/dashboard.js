@@ -1,73 +1,3 @@
-/**
- * dashboard.js — Platform-level JS for the Observability Dashboard
- * Works alongside Datastar for reactive updates and chart rendering.
- */
-
-// ============================================================
-// SSE Connection Management
-// ============================================================
-const SSE_URL = '/api/sse';
-let sseSource = null;
-let sseRetries = 0;
-const MAX_RETRIES = 10;
-
-function connectSSE() {
-  if (sseSource) sseSource.close();
-
-  sseSource = new EventSource(SSE_URL);
-  const pill = document.getElementById('sse-status');
-
-  sseSource.onopen = () => {
-    sseRetries = 0;
-    if (pill) { pill.textContent = '● Live'; pill.className = 'sse-pill'; }
-    console.log('[SSE] connected');
-  };
-
-  sseSource.onerror = () => {
-    if (pill) { pill.textContent = '○ Disconnected'; pill.className = 'sse-pill disconnected'; }
-    sseSource.close();
-    if (sseRetries < MAX_RETRIES) {
-      sseRetries++;
-      setTimeout(connectSSE, Math.min(1000 * sseRetries, 30000));
-    }
-  };
-
-  // overview event: update stat cards
-  sseSource.addEventListener('overview', e => {
-    try {
-      const data = JSON.parse(e.data);
-      updateOverviewCards(data);
-    } catch (_) {}
-  });
-
-  // alerts event: refresh alert count badge
-  sseSource.addEventListener('alerts', e => {
-    try {
-      const data = JSON.parse(e.data);
-      const badge = document.getElementById('alert-count-badge');
-      if (badge && data.total !== undefined) {
-        badge.textContent = data.total;
-        badge.style.display = data.total > 0 ? 'inline-flex' : 'none';
-      }
-    } catch (_) {}
-  });
-}
-
-function updateOverviewCards(data) {
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-  if (!data) return;
-  setVal('stat-services',    data.TotalServices   || 0);
-  setVal('stat-healthy',     data.HealthyServices || 0);
-  setVal('stat-unhealthy',   data.UnhealthyServices || 0);
-  setVal('stat-open-alerts', data.OpenAlerts      || 0);
-  setVal('stat-critical',    data.CriticalAlerts  || 0);
-  setVal('stat-avg-rt',      data.AvgResponseMs ? Math.round(data.AvgResponseMs) + ' ms' : '— ms');
-}
-
-// ============================================================
 // Chart Utilities (Chart.js — loaded via CDN in layout)
 // ============================================================
 const CHART_DEFAULTS = {
@@ -198,18 +128,32 @@ function renderMetricsCharts(metricsData) {
     );
   }
 
-  // Error rate chart
-  const errKey = Object.keys(byMetric).find(k => k.includes('error_rate') || k.includes('error'));
-  if (errKey) {
-    const data = byMetric[errKey].slice().reverse();
-    renderLineChart(
-      'chart-error-rate',
-      data.map(m => formatTimeLabel(m.window_start)),
-      data.map(m => m.avg),
-      'Error Rate (%)',
-      '#ad1e30'
-    );
+  const rateKey = Object.keys(byMetric).find(k => k.endsWith(':error_rate'));
+  if (rateKey) {
+    const data = byMetric[rateKey].slice().reverse();
+    renderLineChart('chart-error-rate', data.map(m => formatTimeLabel(m.window_start)),
+      data.map(m => m.avg), 'Error Rate (%)', '#ad1e30');
   }
+
+  const failureCounters = new Set([
+    'payment.errors', 'payment.failed', 'payment.timeout',
+    'order.error.simulated', 'order.payment_failed', 'http.errors'
+  ]);
+  const errors = new Map();
+  metricsData.data.filter(m => failureCounters.has(m.metric_name)).forEach(m => {
+    errors.set(m.window_start, (errors.get(m.window_start) || 0) + m.sum);
+  });
+  const windows = [...errors.keys()].sort();
+  renderBarChart('chart-errors', windows.map(formatTimeLabel),
+    windows.map(start => errors.get(start)), 'Recorded failures', '#ad1e30');
+
+  const requests = new Map();
+  metricsData.data.filter(m => m.metric_name === 'request_count').forEach(m => {
+    requests.set(m.window_start, (requests.get(m.window_start) || 0) + m.sum);
+  });
+  const requestWindows = [...requests.keys()].sort();
+  renderBarChart('chart-requests', requestWindows.map(formatTimeLabel),
+    requestWindows.map(start => requests.get(start)), 'Requests per window', '#2174d6');
 
   // CPU chart
   const cpuKey = Object.keys(byMetric).find(k => k.includes('cpu'));
@@ -240,20 +184,51 @@ function renderMetricsCharts(metricsData) {
 
 function formatTimeLabel(ts) {
   if (!ts) return '';
-  const d = new Date(ts);
-  return d.getUTCHours().toString().padStart(2,'0') + ':' +
-         d.getUTCMinutes().toString().padStart(2,'0');
+  return new Date(ts).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
 }
 
-// ============================================================
-// Auto-refresh for pages that don't use SSE fragments
-// ============================================================
-function setupAutoRefresh(intervalMs, refreshFn) {
-  refreshFn();
-  return setInterval(refreshFn, intervalMs);
+// Keep filter controls and the current query intact while updating results.
+const localDate = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit',
+  minute: '2-digit', second: '2-digit', timeZoneName: 'short'
+});
+
+function displayResults() {
+  document.querySelectorAll('time[datetime]').forEach(el => {
+    const date = new Date(el.dateTime);
+    if (Number.isFinite(date.getTime())) el.textContent = localDate.format(date);
+  });
+  const metrics = document.getElementById('metrics-data');
+  if (metrics && window.Chart) renderMetricsCharts(JSON.parse(metrics.textContent));
 }
 
-// ============================================================
+async function refreshDashboard() {
+  if (document.hidden) return;
+  const pill = document.getElementById('sse-status');
+  try {
+    const response = await fetch(location.href, {cache: 'no-store'});
+    if (!response.ok) throw new Error(response.statusText);
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const results = page.getElementById('live-results');
+    if (!results) throw new Error('Missing dashboard results');
+    document.querySelectorAll('#live-results canvas').forEach(canvas => window.Chart?.getChart(canvas)?.destroy());
+    document.getElementById('live-results').replaceWith(results);
+    document.querySelector('.topbar time').replaceWith(page.querySelector('.topbar time'));
+    displayResults();
+    const alerts = await fetch('/api/alerts?status=open&limit=1', {cache: 'no-store'});
+    if (!alerts.ok) throw new Error(alerts.statusText);
+    const {total} = await alerts.json();
+    const badge = document.getElementById('alert-count-badge');
+    badge.textContent = total;
+    badge.style.display = total ? 'inline-flex' : 'none';
+    pill.textContent = 'Live';
+    pill.className = 'sse-pill';
+  } catch (err) {
+    pill.textContent = 'Refresh failed, retrying';
+    pill.className = 'sse-pill disconnected';
+  }
+}
+
 // Alert actions
 // ============================================================
 async function updateAlertStatus(alertId, status) {
@@ -303,15 +278,11 @@ function setupLogSearch() {
 // Init
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
-  connectSSE();
   setupLogSearch();
-
-  // Render charts if on metrics page
-  const metricsDataEl = document.getElementById('metrics-data');
-  if (metricsDataEl) {
-    try {
-      const data = JSON.parse(metricsDataEl.textContent);
-      renderMetricsCharts(data);
-    } catch (_) {}
+  displayResults();
+  async function poll() {
+    await refreshDashboard();
+    setTimeout(poll, 3000);
   }
+  poll();
 });

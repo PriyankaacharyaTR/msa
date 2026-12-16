@@ -105,7 +105,7 @@ anomalyDetection:
     cpuThreshold: 90
     memoryThreshold: 90
     trafficSpikeRatio: 3
-    evalIntervalSeconds: 30
+    evalIntervalSeconds: 5
     dedupeWindowSeconds: 300
   resources:
     requests: { cpu: 100m, memory: 64Mi }

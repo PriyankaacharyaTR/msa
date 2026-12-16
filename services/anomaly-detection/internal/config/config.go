@@ -38,7 +38,7 @@ func Load() (*Config, error) {
 		CPUThreshold:        90.0,
 		MemoryThreshold:     90.0,
 		TrafficSpikeRatio:   3.0,
-		EvalIntervalSeconds: 30,
+		EvalIntervalSeconds: 5,
 		DedupeWindowSeconds: 300, // 5 minutes
 	}
 

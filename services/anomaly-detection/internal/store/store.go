@@ -161,6 +161,28 @@ func (s *Store) UpdateAlertStatus(alertID int64, status string) error {
 	return err
 }
 
+// ResolveServiceConditions closes unresolved anomalies of the given type for
+// a service and resolves their non-resolved alerts. It returns the number of
+// alerts that transitioned to resolved.
+func (s *Store) ResolveServiceConditions(serviceName, anomalyType string) (int64, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := s.db.Exec(`
+		UPDATE anomalies SET resolved_at = ?
+		WHERE service_name = ? AND type = ? AND resolved_at IS NULL`,
+		now, serviceName, anomalyType); err != nil {
+		return 0, fmt.Errorf("resolve anomalies for %s: %w", serviceName, err)
+	}
+	res, err := s.db.Exec(`
+		UPDATE alerts SET status = 'resolved', updated_at = datetime('now'), resolved_at = ?
+		WHERE status IN ('open','acknowledged')
+		  AND anomaly_id IN (SELECT id FROM anomalies WHERE service_name = ? AND type = ?)`,
+		now, serviceName, anomalyType)
+	if err != nil {
+		return 0, fmt.Errorf("resolve alerts for %s: %w", serviceName, err)
+	}
+	return res.RowsAffected()
+}
+
 // AnomalyStats returns a summary count grouped by severity for open anomalies.
 func (s *Store) AnomalyStats() (map[string]int, error) {
 	rows, err := s.db.Query(`
